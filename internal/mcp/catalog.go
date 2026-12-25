@@ -336,7 +336,7 @@ func listTools() []toolDefinition {
 	return []toolDefinition{
 		{
 			Name:        "idee_get_elevation",
-			Description: "Terrain elevation in metres from the IGN MDT05 model for one point (lat, lon) or up to 100 points. Points without data have status no_data and no elevation_m; they are never reported as 0 m.",
+			Description: "Terrain elevation in metres from the IGN MDT05 model for one point (lat, lon) or up to 100 points. Points offshore or outside Spanish coverage have status no_data and no elevation_m. IDEE fills sea cells near the coast with 0 m and status ok, so exactly 0 m may be sea, not land; a note flags it.",
 			InputSchema: object(nil, map[string]any{
 				"lat": lat, "lon": lon, "points": points(1, idee.MaxElevationPoints, "Several points, instead of lat and lon."),
 			}),
@@ -344,7 +344,7 @@ func listTools() []toolDefinition {
 		},
 		{
 			Name:        "idee_elevation_profile",
-			Description: "Terrain elevation profile along a line of 2 to 50 points in Spain, with distances, minimum, maximum, ascent, and descent. Limited to 2000 samples.",
+			Description: "Terrain elevation profile along a line of 2 to 50 points in Spain, with distances, minimum, maximum, ascent, and descent. Limited to 2000 samples. IDEE's processing time grows with the geographic extent of the line, not only with the sample count, and calls stop after 60 seconds: split long diagonal routes into shorter legs. Samples of exactly 0 m may be sea, because IDEE fills coastal sea cells with 0; offshore samples have status no_data.",
 			InputSchema: object([]string{"points"}, map[string]any{
 				"points":     points(2, idee.MaxProfileVertices, "Line vertices in order."),
 				"interval_m": integer(idee.MinProfileInterval, idee.MaxProfileInterval, idee.DefaultProfileInterval, "Approximate spacing between samples in metres."),
@@ -370,7 +370,7 @@ func listTools() []toolDefinition {
 		},
 		{
 			Name:        "idee_search_hydrography",
-			Description: "Search IGN/IDEE dams and weirs or wetlands by name, bbox, or radius. Most of these records have no name in IDEE, so prefer a bbox or a radius to list everything in an area.",
+			Description: "Search IGN/IDEE dams and weirs or wetlands by name, bbox, or radius. Most of these records have no name in IDEE, so prefer a bbox or a radius to list everything in an area. Implausible dam crest values published by IDEE (0 or filler such as 99999) are omitted with a note.",
 			InputSchema: object([]string{"kind"}, area(enum("What to search.", idee.KindDams, idee.KindWetlands))),
 			Annotations: ro,
 		},

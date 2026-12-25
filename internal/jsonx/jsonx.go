@@ -27,6 +27,9 @@ type Options struct {
 	ReservedKeys         []string
 	RejectTopLevelKeys   []string
 	RejectCaseVariants   bool
+	// MaxArrayItems caps the elements of arrays stored directly under these root keys. The
+	// scan stops at the first excess element, before the caller decodes anything.
+	MaxArrayItems map[string]int
 }
 
 // ValidationError describes a single-pass JSON safety failure without echoing raw keys.
@@ -62,6 +65,8 @@ type frame struct {
 	state    byte // 0 start, 1 colon, 2 value, 3 comma/close
 	seen     map[string]struct{}
 	seenFold map[string]struct{}
+	maxItems int // for '[': highest element count allowed, or -1
+	items    int
 }
 
 // Validate performs a single-pass JSON syntax and safety validation without allocating
@@ -99,6 +104,7 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 	i, n := 0, len(raw)
 	totalTokens, totalMembers, totalKeyBytes := 0, 0, 0
 	sawRoot := false
+	rootKey := "" // latest key of the root object
 
 	skipWS := func() {
 		for i < n && isWS(raw[i]) {
@@ -123,6 +129,13 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 			return &ValidationError{Message: "JSON member/element safety limit exceeded"}
 		}
 		return nil
+	}
+	bumpItem := func(f *frame) error {
+		f.items++
+		if f.maxItems >= 0 && f.items > f.maxItems {
+			return &ValidationError{Message: fmt.Sprintf("JSON array holds more than the %d elements allowed", f.maxItems)}
+		}
+		return bumpMember()
 	}
 	finishValue := func() {
 		if len(stack) == 0 {
@@ -193,12 +206,16 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 						if _, dup := top.seenFold[lower]; dup {
 							return &ValidationError{Message: "case-variant duplicate JSON object key"}
 						}
+						if top.seenFold == nil {
+							top.seenFold = make(map[string]struct{})
+						}
 						top.seenFold[lower] = struct{}{}
 					}
 					if canonical, ok := reserved[lower]; ok && key != canonical {
 						return &ValidationError{Message: "case-variant reserved JSON key"}
 					}
 					if len(stack) == 1 {
+						rootKey = key
 						if _, bad := rejected[lower]; bad {
 							return &ValidationError{Message: "reserved response field is not allowed in request frame"}
 						}
@@ -208,6 +225,9 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 					}
 					if err := bumpMember(); err != nil {
 						return err
+					}
+					if top.seen == nil {
+						top.seen = make(map[string]struct{})
 					}
 					top.seen[key] = struct{}{}
 					top.state = 1
@@ -253,7 +273,7 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 						finishValue()
 						continue
 					}
-					if err := bumpMember(); err != nil {
+					if err := bumpItem(top); err != nil {
 						return err
 					}
 				case 3:
@@ -274,7 +294,7 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 					if i >= n || raw[i] == ']' {
 						return &ValidationError{Message: "malformed JSON syntax"}
 					}
-					if err := bumpMember(); err != nil {
+					if err := bumpItem(top); err != nil {
 						return err
 					}
 				}
@@ -289,13 +309,19 @@ func Validate(ctx context.Context, raw []byte, opts Options) error {
 			if len(stack) >= maxDepth {
 				return &ValidationError{Message: "JSON nesting depth exceeded"}
 			}
-			stack = append(stack, frame{kind: '{', state: 0, seen: make(map[string]struct{}), seenFold: make(map[string]struct{})})
+			stack = append(stack, frame{kind: '{', state: 0}) // key sets are allocated with the first key
 			i++
 		case '[':
 			if len(stack) >= maxDepth {
 				return &ValidationError{Message: "JSON nesting depth exceeded"}
 			}
-			stack = append(stack, frame{kind: '[', state: 0})
+			maxItems := -1
+			if len(stack) == 1 && stack[0].kind == '{' {
+				if limit, ok := opts.MaxArrayItems[rootKey]; ok {
+					maxItems = limit
+				}
+			}
+			stack = append(stack, frame{kind: '[', state: 0, maxItems: maxItems})
 			i++
 		case '"':
 			end, _, err := scanString(raw, i)
@@ -548,4 +574,13 @@ func ParseExactJSONInt64(raw []byte) (int64, error) {
 		return 0, errors.New("JSON integer out of range")
 	}
 	return v, nil
+}
+
+// ParseIntegralJSONInt64 also accepts a fraction made only of zeros, such as 2.0.
+func ParseIntegralJSONInt64(raw []byte) (int64, error) {
+	b := TrimWS(raw)
+	if whole, fraction, ok := bytes.Cut(b, []byte(".")); ok && len(fraction) > 0 && len(bytes.Trim(fraction, "0")) == 0 {
+		b = whole
+	}
+	return ParseExactJSONInt64(b)
 }

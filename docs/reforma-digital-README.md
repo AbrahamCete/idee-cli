@@ -35,6 +35,8 @@ cinco herramientas de solo lectura para asistentes compatibles con MCP.
 
 - La ausencia de datos se indica de forma explícita: nunca se sustituye por 0 m ni por las
   coordenadas (0, 0).
+- La IDEE asigna 0 m a las celdas de mar próximas a la costa: un resultado de exactamente 0 m
+  puede ser mar y se acompaña de una nota.
 - Los totales y los resultados parciales se declaran en `number_matched` y `truncated`.
 - Los hitos y los tramos de carretera exigen una zona o un filtro, por su gran volumen.
 - La mayoría de las presas y los humedales no tienen nombre en la IDEE: conviene buscarlos

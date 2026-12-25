@@ -280,3 +280,21 @@ func TestOversizedFallbackTerminatesForAnyCap(t *testing.T) {
 		}
 	}
 }
+
+func TestToolDescriptionsStateDataLimits(t *testing.T) {
+	want := map[string][]string{
+		"idee_get_elevation":      {"exactly 0 m", "no_data"},
+		"idee_elevation_profile":  {"0 m", "shorter legs"},
+		"idee_search_hydrography": {"implausible"},
+	}
+	for _, tool := range listTools() {
+		for _, text := range want[tool.Name] {
+			if !strings.Contains(strings.ToLower(tool.Description), text) {
+				t.Errorf("%s does not mention %q", tool.Name, text)
+			}
+		}
+		if strings.Contains(tool.Description, "never reported as 0 m") {
+			t.Errorf("%s still denies the 0 m sea fill", tool.Name)
+		}
+	}
+}

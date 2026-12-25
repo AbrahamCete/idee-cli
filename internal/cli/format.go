@@ -73,6 +73,7 @@ func renderHuman(v any) string {
 		for _, p := range r.Points {
 			h.line("%s, %s: %s", number(p.Lat), number(p.Lon), metres(p.ElevationM))
 		}
+		h.notes(r.Notes)
 		h.source(r.Source)
 	case *idee.ProfileResult:
 		h.line("Profile: %.1f m, %d samples (%d without data)", r.LengthM, r.SampleCount, r.NoDataCount)

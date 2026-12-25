@@ -46,9 +46,6 @@ func parseOptions(command string, args []string, allowed ...string) (options, er
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		tok := args[i]
-		if tok == "-h" || tok == "--help" {
-			return o, usagef("run 'idee help %s' for command usage", command)
-		}
 		if tok == "--" && i == len(args)-1 {
 			break
 		}
@@ -108,6 +105,19 @@ func parseOptions(command string, args []string, allowed ...string) (options, er
 		o.timeout = d
 	}
 	return o, nil
+}
+
+// wantsHelp reports whether -h or --help appears among a command's arguments.
+func wantsHelp(args []string) bool {
+	for _, tok := range args {
+		if tok == "--" {
+			return false
+		}
+		if tok == "-h" || tok == "--help" {
+			return true
+		}
+	}
+	return false
 }
 
 func startsNegativeNumber(s string) bool {

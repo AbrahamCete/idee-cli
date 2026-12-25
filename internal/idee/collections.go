@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode"
 
 	"github.com/AbrahamCete/idee-cli/internal/jsonx"
 )
@@ -21,6 +22,13 @@ const (
 )
 
 const maxRadiusM = 100000
+
+// Plausible dam dimensions in metres. IDEE fills unknown crest elevations with values such as
+// 0, 9000, 9999, and 99999, while Spain's highest summit is 3,715 m.
+const (
+	maxCrestElevationM = 3800
+	maxCrestLengthM    = 100000
+)
 
 type collection struct {
 	kind  string
@@ -128,7 +136,7 @@ func (p props) integer(key string) *int64 {
 	if !ok {
 		return nil
 	}
-	n, err := jsonx.ParseExactJSONInt64(v)
+	n, err := jsonx.ParseIntegralJSONInt64(v)
 	if err != nil {
 		p.fail(key)
 		return nil
@@ -208,7 +216,15 @@ func fillRoad(p props, f *Feature) {
 
 func fillDam(p props, f *Feature) {
 	f.RiverBasinDistrict, f.Material = p.str("id_demarcd"), p.str("materiald")
-	f.CrestElevationM, f.CrestLengthM = p.float("z_coron"), p.float("long_coron")
+	crest := func(key string, highest float64) *float64 {
+		v := p.float(key)
+		if v != nil && (*v <= 0 || *v > highest) {
+			f.crestOmitted = true
+			return nil
+		}
+		return v
+	}
+	f.CrestElevationM, f.CrestLengthM = crest("z_coron", maxCrestElevationM), crest("long_coron", maxCrestLengthM)
 	f.Type = p.str("tipo_presad")
 	if f.Status = p.code("condicion"); f.Status == nil {
 		f.Status = p.str("condiciond")
@@ -222,9 +238,15 @@ func fillWetland(p props, f *Feature) {
 	}
 }
 
-// foldText lowercases s and removes Spanish and co-official accents for name matching.
+// foldText lowercases s and removes Spanish and co-official accents for name matching. It
+// also drops combining marks, so composed and decomposed Unicode names fold alike.
 func foldText(s string) string {
-	return accentFolder.Replace(strings.ToLower(s))
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, accentFolder.Replace(strings.ToLower(s)))
 }
 
 var accentFolder = strings.NewReplacer(

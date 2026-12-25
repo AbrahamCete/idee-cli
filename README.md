@@ -53,7 +53,8 @@ Output is JSON by default. Add `--human` for terminal-safe text.
 | `version`, `help` | Version and usage | |
 
 Area flags are `--lat --lon --radius <metres>`, or `--bbox minlon,minlat,maxlon,maxlat`,
-plus `--limit` (1 to 200) and `--offset`. Run `idee help <command>` for details.
+plus `--limit` (1 to 200) and `--offset`. Run `idee help <command>` or
+`idee <command> --help` for details.
 
 ### Limits on large collections
 
@@ -69,10 +70,21 @@ queries on them can take many seconds, so `idee` refuses them before contacting 
 A radius or name search reads every candidate before ranking. If there are too many, it
 stops with exit code 2 instead of ranking an incomplete list.
 
+### Long profiles
+
+IDEE's processing time grows with the geographic extent of the line, not only with the
+number of samples: Sevilla to Valencia takes about 40 seconds with only 109 samples, and
+longer diagonals can exceed the default 60 seconds. For long diagonal routes, request
+shorter legs, or raise `--timeout` (the MCP server always stops at 60 seconds).
+
 ## How to read the results
 
-- **Missing is not zero.** MDT05 has no values over the sea or outside Spain. Those points
-  have `"status": "no_data"` and no `elevation_m`.
+- **Missing is not zero.** Points offshore or outside Spanish coverage have
+  `"status": "no_data"` and no `elevation_m`.
+- **Zero may be sea.** IDEE's MDT05 fills sea cells near the coast with `0` m, which arrive
+  with `"status": "ok"`. They cannot be told apart from land at sea level, so any result of
+  exactly 0 m carries a note. In a profile they also count towards the minimum, ascent, and
+  descent.
 - **Totals are exact.** `number_matched` counts the matches after every filter, and
   `truncated` with `next_offset` tells you when more remain. `upstream` keeps the counts
   that IDEE itself declared.
@@ -85,6 +97,9 @@ stops with exit code 2 instead of ranking an incomplete list.
 - **Kilometre posts** carry IDEE route ids, not road names such as A-4.
 - **`altitude_as_published`** on aerodromes is copied unchanged, and some values are wrong:
   Madrid-Barajas appears as 6090.21 metres. Use `elevation` for terrain height.
+- **Dam crests** outside a plausible range (elevation above 0 and up to 3,800 m, length above
+  0 and up to 100 km) are omitted with a note: IDEE fills some unknown values with 0, 9999,
+  or 99999.
 - **Elevations are terrain heights** from a 5 m model, not surveyed or building heights.
 
 ## MCP server
@@ -127,8 +142,10 @@ Only HTTP 503 is retried, once, and only when `Retry-After` is absent or at most
 Responses are capped at 16 MiB, and feature coordinates are accepted only when the
 `Content-Crs` header declares CRS84.
 
-IDEE sometimes accepts a connection and then sends nothing. `idee` waits up to `--timeout`,
-exits with code 1, and does not retry; run the command again later.
+IDEE's Features service sometimes accepts a connection and then sends nothing. `idee` gives
+up after 20 seconds without response headers, exits with code 1, and does not retry; run the
+command again later. The terrain and coordinate processes can legitimately stay silent for
+longer, so only `--timeout` limits them.
 
 `IDEE_PROCESSES_BASE_URL` and `IDEE_FEATURES_BASE_URL` redirect each service to a loopback
 server for testing. Any other value, including a blank one, exits with code 2.

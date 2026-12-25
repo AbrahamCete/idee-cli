@@ -79,3 +79,33 @@ func TestParseExactJSONInt64(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxArrayItemsBoundsOneTopLevelArray(t *testing.T) {
+	opts := Options{MaxArrayItems: map[string]int{"features": 2}}
+	for raw, ok := range map[string]bool{
+		`{"features":[]}`:                               true,
+		`{"features":[{},{}],"links":[1,2,3]}`:          true,
+		`{"features":[[1,2,3],{"features":[1,2,3]}]}`:   true,
+		`{"features":{"a":[1,2,3]}}`:                    true,
+		`{"links":[1],"features":[{},{},{}]}`:           false,
+		`{"featur\u0065s":[{},{},{}]}`:                  false,
+		`{"features":[{},{},` + strings.Repeat("x", 50): false,
+	} {
+		if err := Validate(context.Background(), []byte(raw), opts); (err == nil) != ok {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}
+
+func TestParseIntegralJSONInt64(t *testing.T) {
+	for raw, want := range map[string]int64{"2": 2, "2.0": 2, " -3.000 ": -3, "0.0": 0, "9223372036854775807.0": 9223372036854775807} {
+		if got, err := ParseIntegralJSONInt64([]byte(raw)); err != nil || got != want {
+			t.Errorf("%q = %d, %v; want %d", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"", "2.", ".0", "2.5", "2.01", "2e0", "2.0.0", "02.0", `"2.0"`, "null", "9223372036854775808.0"} {
+		if got, err := ParseIntegralJSONInt64([]byte(raw)); err == nil {
+			t.Errorf("%q accepted as %d", raw, got)
+		}
+	}
+}

@@ -89,6 +89,7 @@ type ElevationResult struct {
 	CRS         string           `json:"crs"`
 	Points      []ElevationPoint `json:"points"`
 	NoDataCount int              `json:"no_data_count"`
+	Notes       []string         `json:"notes,omitempty"`
 }
 
 // ProfileSample is one point along a profile.
@@ -169,6 +170,7 @@ type Feature struct {
 	RiverBasinDistrict *string  `json:"river_basin_district,omitempty"`
 	CrestElevationM    *float64 `json:"crest_elevation_m,omitempty"`
 	CrestLengthM       *float64 `json:"crest_length_m,omitempty"`
+	crestOmitted       bool     // a filler crest value was dropped; reported as a result note
 	Material           *string  `json:"material,omitempty"`
 	Tidal              *bool    `json:"tidal,omitempty"`
 	AreaM2             *float64 `json:"area_m2,omitempty"`

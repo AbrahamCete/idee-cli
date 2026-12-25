@@ -250,6 +250,8 @@ func (c *Client) fetchPage(ctx context.Context, plan searchPlan, offset, limit i
 	}
 	if err := jsonx.Validate(ctx, res.body, jsonx.Options{
 		MaxDepth: 16, MaxTokens: 8 << 20, MaxTotalMembers: 8 << 20, ReservedKeys: featureReservedKeys,
+		// Excess features are refused during the scan, before any of them is decoded.
+		MaxArrayItems: map[string]int{"features": limit},
 	}); err != nil {
 		return nil, safetyError(err, name)
 	}
@@ -291,9 +293,6 @@ func (c *Client) fetchPage(ctx context.Context, plan searchPlan, offset, limit i
 	}
 	if returned != nil && *returned != n {
 		return bad("numberReturned does not match the features sent")
-	}
-	if n > limit {
-		return bad("more features than requested")
 	}
 	if matched != nil {
 		if want := min(limit, max(0, *matched-offset)); n != want {
@@ -339,7 +338,7 @@ func normalizeFeature(col *collection, rf rawFeature) (fetchedFeature, error) {
 	if err := json.Unmarshal(rf.Geometry, &g); err != nil {
 		return out, errGeometry
 	}
-	if g.Coordinates == nil || jsonx.IsNull(g.Coordinates) {
+	if g.Coordinates == nil || jsonx.IsNull(g.Coordinates) || emptyCoordinates(g.Coordinates) {
 		return out, nil
 	}
 	geom, err := parseGeometry(g.Type, g.Coordinates)
@@ -483,6 +482,15 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (*SearchResult, erro
 	if out.Truncated {
 		next := q.Offset + out.NumberReturned
 		out.NextOffset = &next
+	}
+	crestOmitted := 0
+	for _, f := range out.Features {
+		if f.crestOmitted {
+			crestOmitted++
+		}
+	}
+	if crestOmitted > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("implausible crest values (zero, negative, or filler such as 99999) published by IDEE were omitted from %d dams", crestOmitted))
 	}
 	if q.Kind == KindAerodromes {
 		for _, f := range out.Features {

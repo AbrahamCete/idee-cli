@@ -25,10 +25,19 @@ const (
 	MaxProfileInterval     = 20000
 	DefaultProfileInterval = 100
 
-	// noDataElevation is the sentinel MDT05 returns outside its coverage or over the sea.
+	// noDataElevation is the sentinel MDT05 returns offshore or outside its coverage. Sea
+	// cells near the coast hold 0 instead, which cannot be told apart from land at sea level.
 	noDataElevation = -9999
 	// Plausible terrain range for Spain, whose summit is 3,715 m.
 	minElevation, maxElevation = -500, 5000
+
+	// IDEE declares one nominal step per leg but spaces samples evenly in degrees, so real
+	// steps drift with latitude: about 1.2% from Sevilla to Valencia, and more on longer
+	// legs. The cross-check therefore only catches distances that are clearly wrong.
+	stepToleranceRatio = 0.10
+	stepToleranceM     = 1
+
+	seaLevelNote = "0 m may be sea; IDEE fills coastal sea cells with 0"
 
 	crsWGS84 = "EPSG:4326"
 )
@@ -132,6 +141,7 @@ func (c *Client) Elevation(ctx context.Context, points []Point) (*ElevationResul
 		return nil, &UpstreamError{Message: "IDEE returned a different number of elevations than points requested"}
 	}
 	out := &ElevationResult{Source: c.processes.source(datasetMDT05), CRS: crsWGS84, Points: make([]ElevationPoint, len(points))}
+	seaLevel := false
 	for i, p := range points {
 		v, err := terrainValue(body.Values[i])
 		if err != nil {
@@ -139,11 +149,16 @@ func (c *Client) Elevation(ctx context.Context, points []Point) (*ElevationResul
 		}
 		if v == nil {
 			out.NoDataCount++
+		} else if *v == 0 {
+			seaLevel = true
 		}
 		out.Points[i] = ElevationPoint{Lat: p.Lat, Lon: p.Lon, ElevationM: v, Status: statusOf(v)}
 	}
 	if out.NoDataCount == len(points) {
-		return nil, &NotFoundError{Message: "MDT05 has no elevation for the requested coordinates (sea or outside Spanish coverage)"}
+		return nil, &NotFoundError{Message: "MDT05 has no elevation for the requested coordinates (offshore or outside Spanish coverage)"}
+	}
+	if seaLevel {
+		out.Notes = append(out.Notes, seaLevelNote)
 	}
 	return out, nil
 }
@@ -243,6 +258,7 @@ func (c *Client) Profile(ctx context.Context, points []Point, interval int) (*Pr
 	out := &ProfileResult{Source: c.processes.source(datasetMDT05), CRS: crsWGS84, IntervalM: interval, SampleCount: len(body.Values)}
 	next := 0 // next requested vertex that must appear, in order
 	longest := 0.0
+	seaLevel := false
 	for i, v := range body.Values {
 		if len(v) != 3 || v[0] == nil || v[1] == nil || !inSpain(*v[0], *v[1]) {
 			return nil, bad("invalid sample position")
@@ -251,9 +267,9 @@ func (c *Client) Profile(ctx context.Context, points []Point, interval int) (*Pr
 		if i > 0 {
 			prev := Point{Lat: out.Samples[i-1].Lat, Lon: out.Samples[i-1].Lon}
 			// IDEE rounds each step to 0.1 m, which accumulates over many samples, so the
-			// length uses unrounded geodesics and IDEE's own steps only verify it.
+			// length uses unrounded geodesics and IDEE's nominal steps only verify it.
 			d, step := geodesic(prev, p), body.Distances[i-1]
-			if step == nil || math.Abs(*step-d) > 1+d*0.01 {
+			if step == nil || math.Abs(*step-d) > stepToleranceM+d*stepToleranceRatio {
 				return nil, bad("distances disagree with sample positions")
 			}
 			out.LengthM += d
@@ -269,6 +285,7 @@ func (c *Client) Profile(ctx context.Context, points []Point, interval int) (*Pr
 		if elev == nil {
 			out.NoDataCount++
 		} else {
+			seaLevel = seaLevel || *elev == 0
 			if out.MinElevationM == nil || *elev < *out.MinElevationM {
 				out.MinElevationM = elev
 			}
@@ -282,7 +299,7 @@ func (c *Client) Profile(ctx context.Context, points []Point, interval int) (*Pr
 		return nil, bad("requested vertices are missing")
 	}
 	if out.NoDataCount == len(out.Samples) {
-		return nil, &NotFoundError{Message: "MDT05 has no elevation along the requested line (sea or outside Spanish coverage)"}
+		return nil, &NotFoundError{Message: "MDT05 has no elevation along the requested line (offshore or outside Spanish coverage)"}
 	}
 	if out.NoDataCount == 0 {
 		up, down := 0.0, 0.0
@@ -297,6 +314,9 @@ func (c *Client) Profile(ctx context.Context, points []Point, interval int) (*Pr
 		out.Notes = append(out.Notes, "ascent and descent depend on the sampling interval")
 	} else {
 		out.Notes = append(out.Notes, "ascent and descent are omitted because some samples have no data")
+	}
+	if seaLevel {
+		out.Notes = append(out.Notes, seaLevelNote)
 	}
 	if densified {
 		out.Notes = append(out.Notes, "legs running exactly north-south or east-west were subdivided by idee-cli, because IDEE does not sample them")

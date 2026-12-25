@@ -58,6 +58,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.print(ctx, false, usageText)
 	}
 	name, rest := args[0], args[1:]
+	if _, ok := helpTexts[name]; ok && wantsHelp(rest) {
+		return a.runHelp(ctx, []string{name})
+	}
 	switch name {
 	case "help":
 		return a.runHelp(ctx, rest)
@@ -318,7 +321,7 @@ Commands:
   collections        List the exposed IDEE collections and processes, checked live
   mcp                Run the read-only MCP server over stdio
   version            Print the version
-  help [command]     Show general or per-command help
+  help [command]     Show general or per-command help (also: idee <command> --help)
 
 Common flags:
   --human            Terminal-safe text with source attribution (default: JSON)
@@ -354,8 +357,9 @@ var helpTexts = map[string]string{
 	"elevation": `Usage: idee elevation --lat <deg> --lon <deg>
        idee elevation --points "<lat,lon>;<lat,lon>"
 Terrain elevation in metres from MDT05, for up to 100 points.
-Points without data get status "no_data" and no elevation. If no point has data the
-command exits with code 3.
+Points offshore or outside Spanish coverage get status "no_data" and no elevation. If no
+point has data the command exits with code 3. IDEE fills sea cells near the coast with 0 m
+and status "ok", so a result of exactly 0 m may be sea; a note says so.
 
 Example: idee elevation --lat 40.4168 --lon -3.7038
 ` + commonHelp,
@@ -363,7 +367,11 @@ Example: idee elevation --lat 40.4168 --lon -3.7038
 Terrain elevation profile along a line of 2 to 50 points.
   --interval <metres>       Approximate sample spacing, 5..20000 (default 100)
 A profile is limited to 2000 samples. Ascent and descent are omitted when a sample has
-no data.
+no data. Samples of exactly 0 m may be sea, because IDEE fills coastal sea cells with 0.
+
+IDEE's processing time grows with the area the line spans, not only with the number of
+samples: a diagonal of several hundred kilometres can take over a minute. For long routes,
+request shorter legs or raise --timeout.
 
 Example: idee profile --points "40.4168,-3.7038;40.42,-3.70" --interval 50
 ` + commonHelp,
@@ -394,6 +402,7 @@ Example: idee markerposts --lat 40.4168 --lon -3.7038 --radius 5000 --network ro
 ` + commonHelp,
 	"dams": `Usage: idee dams [--name <text>] [area flags]
 Dams and weirs. Most records have no name in IDEE: use an area to list all of them.
+IDEE fills some unknown crest values with 0 or 99999; implausible ones are omitted with a note.
   --name <text>             Name contains this text, ignoring case and accents
 ` + areaHelp + `
 Example: idee dams --name almendra

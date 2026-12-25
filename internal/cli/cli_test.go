@@ -156,7 +156,7 @@ func TestInvalidUsageExits2WithoutIO(t *testing.T) {
 		{"markerposts"}, {"markerposts", "--network", "road"}, {"infra"}, {"infra", "--kind", "address"}, {"infra", "--kind", "stations"},
 		{"infra", "--kind", "roads"}, {"profile"}, {"profile", "--points", "40,-3"}, {"profile", "--points", "40,-3;43,-8", "--interval", "5"},
 		{"transform", "--x", "1"}, {"transform", "--x", "-3", "--y", "40", "--from", "4326", "--to", "1"},
-		{"collections", "x"}, {"mcp", "x"}, {"version", "x"}, {"help", "a", "b"}, {"help", "nope"}, {"--help", "x"}, {"stations", "--help"},
+		{"collections", "x"}, {"mcp", "x"}, {"version", "x"}, {"help", "a", "b"}, {"help", "nope"}, {"--help", "x"}, {"bogus", "--help"}, {"stations", "--name", "x", "--", "-h"},
 	} {
 		if code := f.run(args...); code != ExitUsage || f.stdout.Len() != 0 || !strings.Contains(f.stderr.String()+"invalid", "invalid") {
 			t.Errorf("%q: exit = %d, stdout = %q, stderr = %q", args, code, f.stdout.String(), f.stderr.String())
@@ -213,6 +213,47 @@ func TestHelpAndVersion(t *testing.T) {
 	}
 	if code := f.run("version", "--human"); code != ExitOK || f.stdout.String() != "idee-cli 1.2.3\n" {
 		t.Fatalf("version --human = %d %q", code, f.stdout.String())
+	}
+}
+
+func TestCommandHelpFlagPrintsHelpAndExits0(t *testing.T) {
+	f := newFixture(t)
+	names := []string{"mcp", "version", "help"}
+	for name := range commands {
+		names = append(names, name)
+	}
+	for _, name := range names {
+		f.run("help", name)
+		want := f.stdout.String()
+		for _, args := range [][]string{{name, "-h"}, {name, "--help"}, {name, "--human", "--help"}, {name, "--bogus", "x", "-h"}} {
+			if code := f.run(args...); code != ExitOK || f.stdout.String() != want || f.stderr.Len() != 0 {
+				t.Errorf("%q: exit = %d, stdout = %q, stderr = %q", args, code, f.stdout.String(), f.stderr.String())
+			}
+		}
+	}
+	if f.hits.Load() != 0 {
+		t.Fatalf("help caused %d requests", f.hits.Load())
+	}
+}
+
+func TestHumanElevationShowsTheSeaNote(t *testing.T) {
+	f := newFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"values":[0]}`)
+	}))
+	defer srv.Close()
+	f.app.Client = idee.NewClient(idee.WithProcessesBaseURL(srv.URL))
+	if code := f.run("elevation", "--lat", "36.65", "--lon", "-4.4", "--human"); code != ExitOK || !strings.Contains(f.stdout.String(), "Note: 0 m may be sea") {
+		t.Fatalf("exit = %d, stdout = %s", code, f.stdout.String())
+	}
+}
+
+func TestHelpStatesTheLimitsOfTheData(t *testing.T) {
+	for topic, want := range map[string]string{"elevation": "0 m", "profile": "shorter legs", "dams": "implausible"} {
+		if !strings.Contains(helpTexts[topic], want) {
+			t.Errorf("help %s does not mention %q", topic, want)
+		}
 	}
 }
 

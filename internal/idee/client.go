@@ -28,13 +28,16 @@ import (
 )
 
 const (
-	defaultHTTPTimeout   = DefaultTimeout
-	defaultRetryDelay    = 400 * time.Millisecond
-	maxRetryAfterSecs    = 5
-	maxRetryAfterDelay   = time.Duration(maxRetryAfterSecs) * time.Second
-	maxRetryAfterHintLen = 64
-	maxRedirects         = 4
-	maxResponseBytes     = 16 << 20 // 16 MiB cap on decompressed response bodies
+	defaultHTTPTimeout = DefaultTimeout
+	// Healthy Features answers start within a few seconds, but the service sometimes accepts
+	// a request and stays silent. Processes has no such limit: long profiles take 30-50 s.
+	defaultFeaturesHeaderTimeout = 20 * time.Second
+	defaultRetryDelay            = 400 * time.Millisecond
+	maxRetryAfterSecs            = 5
+	maxRetryAfterDelay           = time.Duration(maxRetryAfterSecs) * time.Second
+	maxRetryAfterHintLen         = 64
+	maxRedirects                 = 4
+	maxResponseBytes             = 16 << 20 // 16 MiB cap on decompressed response bodies
 )
 
 type nonRetryableError struct{ err error }
@@ -233,6 +236,13 @@ type Client struct {
 	customHTTP *http.Client
 	retryDelay time.Duration
 	nowFunc    func() time.Time
+
+	featuresHeaderTimeout time.Duration
+}
+
+// withFeaturesHeaderTimeout overrides how long Features may stay silent (tests).
+func withFeaturesHeaderTimeout(d time.Duration) ClientOption {
+	return func(c *Client) { c.featuresHeaderTimeout = d }
 }
 
 // NewClient constructs a hardened read-only IDEE client.
@@ -242,19 +252,22 @@ func NewClient(opts ...ClientOption) *Client {
 		features:   endpoint{baseURL: DefaultFeaturesURL},
 		retryDelay: defaultRetryDelay,
 		nowFunc:    time.Now,
+
+		featuresHeaderTimeout: defaultFeaturesHeaderTimeout,
 	}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(c)
 		}
 	}
-	for _, ep := range []*endpoint{&c.processes, &c.features} {
-		ep.httpClient = newHTTPClient(ep.baseURL, c.customHTTP)
-	}
+	c.processes.httpClient = newHTTPClient(c.processes.baseURL, c.customHTTP, 0)
+	c.features.httpClient = newHTTPClient(c.features.baseURL, c.customHTTP, c.featuresHeaderTimeout)
 	return c
 }
 
-func newHTTPClient(baseURL string, custom *http.Client) *http.Client {
+// newHTTPClient builds an origin-bound client. headerTimeout bounds the wait for response
+// headers once a request is sent; 0 leaves only the context deadline.
+func newHTTPClient(baseURL string, custom *http.Client, headerTimeout time.Duration) *http.Client {
 	if custom != nil {
 		cloned := *custom
 		cloned.CheckRedirect = makeRedirectChecker(baseURL)
@@ -262,6 +275,7 @@ func newHTTPClient(baseURL string, custom *http.Client) *http.Client {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableKeepAlives = true
+	tr.ResponseHeaderTimeout = headerTimeout
 	if isLoopbackBaseURL(baseURL) {
 		// A loopback override must never use HTTP(S)_PROXY and only dials loopback addresses.
 		tr.Proxy = nil

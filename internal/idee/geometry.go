@@ -116,6 +116,13 @@ func parseGeometry(kind string, raw []byte) (*geometry, error) {
 	return g, nil
 }
 
+// emptyCoordinates reports a "coordinates": [] member, which RFC 7946 section 3.1 lets
+// readers treat as a null geometry.
+func emptyCoordinates(raw []byte) bool {
+	raw = jsonx.TrimWS(raw)
+	return len(raw) >= 2 && raw[0] == '[' && raw[len(raw)-1] == ']' && len(jsonx.TrimWS(raw[1:len(raw)-1])) == 0
+}
+
 func parseCoords(raw []byte, depth int) (coordNode, []byte, error) {
 	fail := func() (coordNode, []byte, error) { return coordNode{}, nil, errGeometry }
 	raw = jsonx.TrimWS(raw)
@@ -126,10 +133,7 @@ func parseCoords(raw []byte, depth int) (coordNode, []byte, error) {
 	var node coordNode
 	var nums []float64
 	if len(raw) > 0 && raw[0] == ']' {
-		if depth == 0 {
-			return fail()
-		}
-		return node, raw[1:], nil
+		return fail() // no geometry may hold an empty position, line, ring, or polygon
 	}
 	for {
 		if depth == 0 {

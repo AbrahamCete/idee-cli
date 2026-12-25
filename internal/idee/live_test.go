@@ -67,6 +67,31 @@ func TestLiveProfile(t *testing.T) {
 	}
 }
 
+// IDEE needs 40 s or more for this line, so the test has its own deadline.
+func TestLiveLongDiagonalProfile(t *testing.T) {
+	c, _ := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := c.Profile(ctx, []Point{{37.3891, -5.9845}, {39.4699, -0.3763}}, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SampleCount != 109 || math.Abs(res.LengthM-541000) > 3000 {
+		t.Fatalf("samples = %d, length = %.1f", res.SampleCount, res.LengthM)
+	}
+}
+
+func TestLiveCoastalSeaIsZeroWithANote(t *testing.T) {
+	c, ctx := liveClient(t)
+	res, err := c.Elevation(ctx, []Point{{36.65, -4.40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := res.Points[0].ElevationM; v == nil || *v != 0 || !hasNote(res.Notes, seaLevelNote) {
+		t.Fatalf("off Malaga = %+v", res)
+	}
+}
+
 func TestLiveTransform(t *testing.T) {
 	c, ctx := liveClient(t)
 	req, err := NewTransformRequest("-3.7038", "40.4168", 4258, 25830)
