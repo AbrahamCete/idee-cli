@@ -33,6 +33,8 @@ const (
 
 	// zPlaceholder is the magnitude below which a height is IDEE's "not measured" filler.
 	zPlaceholder = 0.001
+	// Plausible height range for Spain, whose summit is 3,715 m.
+	minElevation, maxElevation = -500, 5000
 )
 
 // SearchQuery selects features. The zero value of each optional field means "not set".
@@ -231,6 +233,13 @@ func checkContentCRS(values []string) error {
 	return nil
 }
 
+func safetyError(err error, name string) error {
+	if _, ok := err.(*jsonx.ValidationError); !ok {
+		return err // context cancellation
+	}
+	return &UpstreamError{Message: fmt.Sprintf("IDEE response for %s failed JSON safety validation: %s", name, err.Error())}
+}
+
 func (c *Client) fetchPage(ctx context.Context, plan searchPlan, offset, limit int) (*page, error) {
 	name := plan.col.id + " items"
 	query := url.Values{"f": {"json"}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
@@ -241,7 +250,7 @@ func (c *Client) fetchPage(ctx context.Context, plan searchPlan, offset, limit i
 		query.Set("filter", plan.filter)
 		query.Set("filter-lang", "cql-text")
 	}
-	res, err := c.get(ctx, &c.features, "/collections/"+plan.col.id+"/items", query, name)
+	res, err := c.get(ctx, "/collections/"+plan.col.id+"/items", query, name)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +419,7 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (*SearchResult, erro
 		return nil, err
 	}
 	out := &SearchResult{
-		Source: c.features.source(plan.col.title), Kind: plan.col.kind, Collection: plan.col.id, CRS: crs84Name,
+		Source: c.source(plan.col.title), Kind: plan.col.kind, Collection: plan.col.id, CRS: crs84Name,
 		Offset: q.Offset, Features: []Feature{},
 	}
 	if plan.bbox != nil {
@@ -495,75 +504,10 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (*SearchResult, erro
 	if q.Kind == KindAerodromes {
 		for _, f := range out.Features {
 			if f.Altitude != nil {
-				out.Notes = append(out.Notes, "altitude_as_published is copied unchanged from IDEE and some values are wrong; use 'elevation' for terrain height")
+				out.Notes = append(out.Notes, "altitude_as_published is copied unchanged from IDEE and some values are wrong; use ign-cli for terrain height")
 				break
 			}
 		}
-	}
-	return out, nil
-}
-
-var exposedProcesses = []CatalogEntry{
-	{ID: "getElevation", Kind: "elevation", Scope: fmt.Sprintf("1 to %d points", MaxElevationPoints)},
-	{ID: "elevationProfile", Kind: "profile", Scope: fmt.Sprintf("2 to %d points, up to %d samples", MaxProfileVertices, MaxProfileSamples)},
-	{ID: "coordinatesTransform", Kind: "transform", Scope: "one point per call"},
-}
-
-var exclusions = []Exclusion{
-	{"address", "addresses and geocoding belong to CartoCiudad"},
-	{"flood coverages (api-coverages.idee.es)", "flood hazard belongs to inundabilidad-cli"},
-	{"radiacion_solar", "the service returned a database error for a documented point query when this version was built"},
-}
-
-// Catalog lists the exposed collections and processes and checks that IDEE still offers them.
-func (c *Client) Catalog(ctx context.Context) (*CatalogResult, error) {
-	list := func(ep *endpoint, path, name string) (map[string]string, error) {
-		res, err := c.get(ctx, ep, path, url.Values{"f": {"json"}}, name)
-		if err != nil {
-			return nil, err
-		}
-		if err := jsonx.Validate(ctx, res.body, jsonx.Options{MaxDepth: 32, ReservedKeys: []string{"collections", "processes", "id"}}); err != nil {
-			return nil, safetyError(err, name)
-		}
-		type item struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
-		}
-		var body struct {
-			Collections []item `json:"collections"`
-			Processes   []item `json:"processes"`
-		}
-		if err := json.Unmarshal(res.body, &body); err != nil {
-			return nil, &UpstreamError{Message: fmt.Sprintf("IDEE returned an unexpected JSON shape for %s", name)}
-		}
-		found := map[string]string{}
-		for _, it := range append(body.Collections, body.Processes...) {
-			found[it.ID] = it.Title
-		}
-		if len(found) == 0 {
-			return nil, &UpstreamError{Message: fmt.Sprintf("IDEE returned an empty list for %s", name)}
-		}
-		return found, nil
-	}
-	cols, err := list(&c.features, "/collections", "collections")
-	if err != nil {
-		return nil, err
-	}
-	procs, err := list(&c.processes, "/processes", "processes")
-	if err != nil {
-		return nil, err
-	}
-	out := &CatalogResult{
-		Sources:  []Source{c.features.source("IDEE OGC API Features"), c.processes.source("IDEE OGC API Processes")},
-		Excluded: exclusions,
-	}
-	for _, col := range collections {
-		title, ok := cols[col.id]
-		out.Collections = append(out.Collections, CatalogEntry{ID: col.id, Kind: col.kind, Title: title, Available: ok, Scope: col.scope})
-	}
-	for _, p := range exposedProcesses {
-		p.Title, p.Available = procs[p.ID]
-		out.Processes = append(out.Processes, p)
 	}
 	return out, nil
 }

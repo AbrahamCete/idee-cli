@@ -360,29 +360,3 @@ func TestValidateSearch(t *testing.T) {
 		t.Run(name, func(t *testing.T) { wantKind(t, ValidateSearch(q), "validation") })
 	}
 }
-
-func TestCatalogChecksAvailability(t *testing.T) {
-	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/collections":
-			reply(w, `{"collections":[{"id":"portnode","title":"Puertos"},{"id":"address","title":"Direcciones"}]}`)
-		case "/processes":
-			reply(w, `{"processes":[{"id":"getElevation","title":"Altitud"}]}`)
-		}
-	})
-	res, err := c.Catalog(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Collections) != 7 || len(res.Processes) != 3 || len(res.Excluded) != 3 {
-		t.Fatalf("catalog = %+v", res)
-	}
-	for _, e := range append(res.Collections, res.Processes...) {
-		if e.ID == "address" {
-			t.Error("address is exposed")
-		}
-		if e.Available != (e.ID == "portnode" || e.ID == "getElevation") {
-			t.Errorf("%s available = %v", e.ID, e.Available)
-		}
-	}
-}

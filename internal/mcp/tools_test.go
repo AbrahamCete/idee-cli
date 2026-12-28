@@ -64,10 +64,6 @@ func toolText(t *testing.T, r *rpcTestResp) (string, bool) {
 
 func TestEveryToolReturnsAttributedData(t *testing.T) {
 	cases := []toolCase{
-		{"idee_get_elevation", `{"lat":40.4168,"lon":-3.7038}`},
-		{"idee_get_elevation", `{"points":[{"lat":40.4168,"lon":-3.7038}]}`},
-		{"idee_elevation_profile", `{"points":[{"lat":40.4168,"lon":-3.7038},{"lat":40.42,"lon":-3.7}],"interval_m":1000}`},
-		{"idee_transform_coords", `{"x":-3.7038,"y":40.4168,"source_epsg":4326,"target_epsg":25830}`},
 		{"idee_search_transport", `{"kind":"stations","bbox":[-3.71,40.40,-3.68,40.43],"limit":5}`},
 		{"idee_search_hydrography", `{"kind":"dams","lat":40.4,"lon":-3.7,"radius_m":1000}`},
 	}
@@ -83,23 +79,15 @@ func TestInvalidArgumentsNeverReachTheNetwork(t *testing.T) {
 	m := newMockIDEE(t)
 	cases := []toolCase{
 		{"unknown_tool", `{}`},
-		{"idee_get_elevation", `{}`},
-		{"idee_get_elevation", `{"lat":40}`},
-		{"idee_get_elevation", `{"lat":"40","lon":-3}`},
-		{"idee_get_elevation", `{"lat":null,"lon":-3}`},
-		{"idee_get_elevation", `{"lat":-3.7,"lon":40.4}`},
-		{"idee_get_elevation", `{"lat":45.0000000000000000001,"lon":-3}`},
-		{"idee_get_elevation", `{"lat":40,"lon":-3,"extra":1}`},
-		{"idee_get_elevation", `{"points":[]}`},
-		{"idee_get_elevation", `{"points":[{"lat":40}]}`},
-		{"idee_get_elevation", `{"points":[{"lat":40,"lon":-3,"z":1}]}`},
-		{"idee_get_elevation", `{"points":[null]}`},
-		{"idee_get_elevation", `{"lat":40,"lon":-3,"points":[{"lat":40,"lon":-3}]}`},
-		{"idee_elevation_profile", `{"points":[{"lat":40,"lon":-3}]}`},
-		{"idee_elevation_profile", `{"points":[{"lat":40,"lon":-3},{"lat":41,"lon":-3}],"interval_m":5}`},
-		{"idee_elevation_profile", `{"points":[{"lat":40,"lon":-3},{"lat":40.1,"lon":-3}],"interval_m":100.5}`},
-		{"idee_transform_coords", `{"x":-3.7,"y":40.4,"source_epsg":4326}`},
-		{"idee_transform_coords", `{"x":-3.7,"y":40.4,"source_epsg":4326,"target_epsg":27700}`},
+		{"idee_get_elevation", `{"lat":40.4168,"lon":-3.7038}`},
+		{"idee_elevation_profile", `{"points":[{"lat":40,"lon":-3},{"lat":40.1,"lon":-3}]}`},
+		{"idee_transform_coords", `{"x":-3.7,"y":40.4,"source_epsg":4326,"target_epsg":25830}`},
+		{"idee_search_transport", `{"kind":"stations","lat":"40","lon":-3,"radius_m":5}`},
+		{"idee_search_transport", `{"kind":"stations","lat":null,"lon":-3,"radius_m":5}`},
+		{"idee_search_transport", `{"kind":"stations","lat":-3.7,"lon":40.4,"radius_m":5}`},
+		{"idee_search_transport", `{"kind":"stations","lat":45.0000000000000000001,"lon":-3,"radius_m":5}`},
+		{"idee_search_transport", `{"kind":"stations","extra":1}`},
+		{"idee_search_transport", `{"kind":"stations","limit":5.5}`},
 		{"idee_search_transport", `{}`},
 		{"idee_search_transport", `{"kind":"address"}`},
 		{"idee_search_transport", `{"kind":"dams"}`},
@@ -132,7 +120,6 @@ func TestToolErrorsAreStructured(t *testing.T) {
 		body   string
 		want   string
 	}{
-		"no data":      {200, `{"values":[-9999]}`, `"code":"not_found"`},
 		"rate limited": {429, ``, `"code":"rate_limited"`},
 		"server error": {500, `secret http://internal.example/x`, `"code":"upstream_error"`},
 	} {
@@ -143,8 +130,8 @@ func TestToolErrorsAreStructured(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			client := idee.NewClient(idee.WithProcessesBaseURL(srv.URL))
-			resp := handleToolCall(context.Background(), client, json.RawMessage(`1`), json.RawMessage(`{"name":"idee_get_elevation","arguments":{"lat":40,"lon":-3}}`), 0)
+			client := idee.NewClient(idee.WithFeaturesBaseURL(srv.URL))
+			resp := handleToolCall(context.Background(), client, json.RawMessage(`1`), json.RawMessage(`{"name":"idee_search_transport","arguments":{"kind":"stations"}}`), 0)
 			res, ok := resp.Result.(toolCallResult)
 			if !ok || !res.IsError || !strings.Contains(res.Content[0].Text, tt.want) || strings.Contains(res.Content[0].Text, "internal.example") {
 				t.Fatalf("response = %+v", resp)
@@ -175,8 +162,13 @@ func TestSchemasMatchHandlers(t *testing.T) {
 	}
 	raw, _ := json.Marshal(tools)
 	for _, hint := range []string{`"readOnlyHint":true`, `"destructiveHint":false`, `"idempotentHint":true`, `"openWorldHint":true`} {
-		if strings.Count(string(raw), hint) != 5 {
+		if strings.Count(string(raw), hint) != len(toolHandlers) {
 			t.Errorf("%s is not explicit on every tool", hint)
+		}
+	}
+	for _, removed := range []string{"idee_get_elevation", "idee_elevation_profile", "idee_transform_coords"} {
+		if strings.Contains(string(raw), removed) {
+			t.Errorf("the tool list still mentions %s", removed)
 		}
 	}
 }
@@ -283,8 +275,7 @@ func TestOversizedFallbackTerminatesForAnyCap(t *testing.T) {
 
 func TestToolDescriptionsStateDataLimits(t *testing.T) {
 	want := map[string][]string{
-		"idee_get_elevation":      {"exactly 0 m", "no_data"},
-		"idee_elevation_profile":  {"0 m", "shorter legs"},
+		"idee_search_transport":   {"need a bbox"},
 		"idee_search_hydrography": {"implausible"},
 	}
 	for _, tool := range listTools() {
@@ -292,9 +283,6 @@ func TestToolDescriptionsStateDataLimits(t *testing.T) {
 			if !strings.Contains(strings.ToLower(tool.Description), text) {
 				t.Errorf("%s does not mention %q", tool.Name, text)
 			}
-		}
-		if strings.Contains(tool.Description, "never reported as 0 m") {
-			t.Errorf("%s still denies the 0 m sea fill", tool.Name)
 		}
 	}
 }

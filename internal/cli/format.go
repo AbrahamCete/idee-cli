@@ -50,13 +50,6 @@ func (h *human) source(src idee.Source) {
 	}
 }
 
-func metres(v *float64) string {
-	if v == nil {
-		return "no data"
-	}
-	return strconv.FormatFloat(*v, 'f', 2, 64) + " m"
-}
-
 func number(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 func total(n *int) string {
@@ -69,29 +62,6 @@ func total(n *int) string {
 func renderHuman(v any) string {
 	h := &human{}
 	switch r := v.(type) {
-	case *idee.ElevationResult:
-		for _, p := range r.Points {
-			h.line("%s, %s: %s", number(p.Lat), number(p.Lon), metres(p.ElevationM))
-		}
-		h.notes(r.Notes)
-		h.source(r.Source)
-	case *idee.ProfileResult:
-		h.line("Profile: %.1f m, %d samples (%d without data)", r.LengthM, r.SampleCount, r.NoDataCount)
-		h.line("Minimum: %s  Maximum: %s", metres(r.MinElevationM), metres(r.MaxElevationM))
-		if r.AscentM != nil && r.DescentM != nil {
-			h.line("Ascent: %s  Descent: %s", metres(r.AscentM), metres(r.DescentM))
-		}
-		for _, s := range r.Samples {
-			h.line("  %10.1f m  %s  (%.6f, %.6f)", s.DistanceM, metres(s.ElevationM), s.Lat, s.Lon)
-		}
-		h.notes(r.Notes)
-		h.source(r.Source)
-	case *idee.TransformResult:
-		for _, p := range []idee.CRSPosition{r.Input, r.Output} {
-			h.line("EPSG:%d %s: x=%s y=%s (%s)", p.EPSG, p.Name, number(p.X), number(p.Y), p.Units)
-		}
-		h.notes(r.Notes)
-		h.source(r.Source)
 	case *idee.SearchResult:
 		h.line("%s: %d of %s matches (offset %d)", r.Kind, r.NumberReturned, total(r.NumberMatched), r.Offset)
 		for _, f := range r.Features {
@@ -103,18 +73,13 @@ func renderHuman(v any) string {
 		h.notes(r.Notes)
 		h.source(r.Source)
 	case *idee.CatalogResult:
-		for _, group := range []struct {
-			title   string
-			entries []idee.CatalogEntry
-		}{{"Collections:", r.Collections}, {"Processes:", r.Processes}} {
-			h.line("%s", group.title)
-			for _, e := range group.entries {
-				state := "available"
-				if !e.Available {
-					state = "NOT OFFERED by IDEE now"
-				}
-				h.line("  %-12s %-22s %s; %s", e.Kind, e.ID, state, e.Scope)
+		h.line("Collections:")
+		for _, e := range r.Collections {
+			state := "available"
+			if !e.Available {
+				state = "NOT OFFERED by IDEE now"
 			}
+			h.line("  %-12s %-22s %s; %s", e.Kind, e.ID, state, e.Scope)
 		}
 		h.line("Not exposed:")
 		for _, e := range r.Excluded {

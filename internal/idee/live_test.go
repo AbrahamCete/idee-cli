@@ -2,7 +2,6 @@ package idee
 
 import (
 	"context"
-	"math"
 	"os"
 	"strings"
 	"testing"
@@ -31,80 +30,6 @@ func liveSearch(t *testing.T, q SearchQuery) *SearchResult {
 	}
 	t.Logf("%s: matched=%d returned=%d requests=%d in %s", q.Kind, *res.NumberMatched, res.NumberReturned, res.Upstream.Requests, time.Since(start).Round(time.Millisecond))
 	return res
-}
-
-func TestLiveElevation(t *testing.T) {
-	c, ctx := liveClient(t)
-	res, err := c.Elevation(ctx, []Point{sol, {36, -3}, {28.2723, -16.6424}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := res.Points[0].ElevationM; v == nil || math.Abs(*v-648.11) > 2 {
-		t.Fatalf("Puerta del Sol = %+v", res.Points[0])
-	}
-	if res.Points[1].ElevationM != nil || res.NoDataCount != 1 {
-		t.Fatalf("Alboran Sea = %+v", res.Points[1])
-	}
-	if v := res.Points[2].ElevationM; v == nil || *v < 3500 {
-		t.Fatalf("Teide = %+v", res.Points[2])
-	}
-}
-
-func TestLiveElevationNoData(t *testing.T) {
-	c, ctx := liveClient(t)
-	_, err := c.Elevation(ctx, []Point{{36, -3}})
-	wantKind(t, err, "not_found")
-}
-
-func TestLiveProfile(t *testing.T) {
-	c, ctx := liveClient(t)
-	res, err := c.Profile(ctx, []Point{sol, {40.42, -3.70}, {40.43, -3.70}}, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.SampleCount != 17 || res.NoDataCount != 0 || math.Abs(res.LengthM-1590.2) > 1 || res.AscentM == nil {
-		t.Fatalf("profile = %+v", res)
-	}
-}
-
-// IDEE needs 40 s or more for this line, so the test has its own deadline.
-func TestLiveLongDiagonalProfile(t *testing.T) {
-	c, _ := liveClient(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	res, err := c.Profile(ctx, []Point{{37.3891, -5.9845}, {39.4699, -0.3763}}, 5000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.SampleCount != 109 || math.Abs(res.LengthM-541000) > 3000 {
-		t.Fatalf("samples = %d, length = %.1f", res.SampleCount, res.LengthM)
-	}
-}
-
-func TestLiveCoastalSeaIsZeroWithANote(t *testing.T) {
-	c, ctx := liveClient(t)
-	res, err := c.Elevation(ctx, []Point{{36.65, -4.40}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := res.Points[0].ElevationM; v == nil || *v != 0 || !hasNote(res.Notes, seaLevelNote) {
-		t.Fatalf("off Malaga = %+v", res)
-	}
-}
-
-func TestLiveTransform(t *testing.T) {
-	c, ctx := liveClient(t)
-	req, err := NewTransformRequest("-3.7038", "40.4168", 4258, 25830)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.Transform(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if math.Abs(res.Output.X-440290.458) > 0.01 || math.Abs(res.Output.Y-4474257.382) > 0.01 {
-		t.Fatalf("output = %+v", res.Output)
-	}
 }
 
 func TestLiveMadridStationsBBox(t *testing.T) {
@@ -151,6 +76,9 @@ func TestLiveDamsRadius(t *testing.T) {
 
 func TestLiveMarkerposts(t *testing.T) {
 	res := liveSearch(t, SearchQuery{Kind: KindMarkerposts, Center: &sol, RadiusM: 20000, Network: NetworkRoad, Limit: 5})
+	if res.NumberReturned != 5 || !res.Truncated || res.NextOffset == nil || *res.NextOffset != 5 {
+		t.Fatalf("result = %+v", res)
+	}
 	for _, f := range res.Features {
 		if f.Km == nil || *f.Network != NetworkRoad {
 			t.Fatalf("post = %+v", f)
@@ -191,7 +119,7 @@ func TestLiveCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range append(res.Collections, res.Processes...) {
+	for _, e := range res.Collections {
 		if !e.Available {
 			t.Errorf("%s is no longer offered", e.ID)
 		}

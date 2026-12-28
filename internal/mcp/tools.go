@@ -393,15 +393,6 @@ func mapDomainError(id json.RawMessage, err error, maxBytes int) rpcResponse {
 	if errors.As(err, &valErr) {
 		return invalidParamsError(id, valErr.Message)
 	}
-	var nfErr *idee.NotFoundError
-	if errors.As(err, &nfErr) {
-		return toolJSONResponse(id, map[string]any{
-			"error": map[string]any{
-				"code":    "not_found",
-				"message": safe.BoundRedacted(nfErr.Message, 512),
-			},
-		}, true, maxBytes)
-	}
 	var upErr *idee.UpstreamError
 	if errors.As(err, &upErr) {
 		code := "upstream_error"

@@ -39,9 +39,6 @@ var (
 )
 
 var toolHandlers = map[string]toolHandler{
-	"idee_get_elevation":     {argSet("lat", "lon", "points"), callElevation},
-	"idee_elevation_profile": {argSet("points", "interval_m"), callProfile},
-	"idee_transform_coords":  {argSet("x", "y", "source_epsg", "target_epsg"), callTransform},
 	"idee_search_transport": {argSet(append(append([]string{}, areaArgs...), transportArgs...)...),
 		searchTool(idee.KindStations, idee.KindMarkerposts, idee.KindPorts, idee.KindAerodromes, idee.KindRoads)},
 	"idee_search_hydrography": {argSet(areaArgs...), searchTool(idee.KindDams, idee.KindWetlands)},
@@ -68,32 +65,6 @@ func decodePoint(rawLat, rawLon json.RawMessage) (idee.Point, error) {
 	return idee.ParsePoint(lat, lon)
 }
 
-func decodePoints(raw json.RawMessage, maxPoints int) ([]idee.Point, error) {
-	var items []json.RawMessage
-	if t := trimJSONWhitespace(raw); len(t) == 0 || t[0] != '[' || json.Unmarshal(t, &items) != nil {
-		return nil, errors.New(`argument "points" must be an array of {"lat", "lon"} objects`)
-	}
-	if len(items) > maxPoints {
-		return nil, fmt.Errorf(`argument "points" accepts at most %d items`, maxPoints)
-	}
-	out := make([]idee.Point, 0, len(items))
-	for i, it := range items {
-		if t := trimJSONWhitespace(it); len(t) == 0 || t[0] != '{' {
-			return nil, fmt.Errorf(`points[%d] must be an object with "lat" and "lon"`, i)
-		}
-		fields, err := parseStrictArgs(it, argSet("lat", "lon"))
-		if err != nil {
-			return nil, fmt.Errorf("points[%d]: %w", i, err)
-		}
-		p, err := decodePoint(fields["lat"], fields["lon"])
-		if err != nil {
-			return nil, fmt.Errorf("points[%d]: %w", i, err)
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
 func (a toolArgs) has(name string) bool { _, ok := a[name]; return ok }
 
 func (a toolArgs) integer(name string, def, lo, hi int) (int, error) {
@@ -114,76 +85,6 @@ func (a toolArgs) text(name string) (string, error) {
 		err = fmt.Errorf("argument %q must not be empty", name)
 	}
 	return s, err
-}
-
-func callElevation(ctx context.Context, client *idee.Client, args toolArgs) (any, error) {
-	var points []idee.Point
-	var err error
-	switch {
-	case args.has("points") && (args.has("lat") || args.has("lon")):
-		return nil, argErr(errors.New(`use either "points" or "lat" and "lon", not both`))
-	case args.has("points"):
-		points, err = decodePoints(args["points"], idee.MaxElevationPoints)
-	case args.has("lat") && args.has("lon"):
-		points = make([]idee.Point, 1)
-		points[0], err = decodePoint(args["lat"], args["lon"])
-	default:
-		err = errors.New(`"lat" and "lon", or "points", are required`)
-	}
-	if err == nil {
-		err = idee.ValidateElevationPoints(points)
-	}
-	if err != nil {
-		return nil, argErr(err)
-	}
-	return client.Elevation(ctx, points)
-}
-
-func callProfile(ctx context.Context, client *idee.Client, args toolArgs) (any, error) {
-	if !args.has("points") {
-		return nil, argErr(errors.New(`missing required argument "points"`))
-	}
-	points, err := decodePoints(args["points"], idee.MaxProfileVertices)
-	if err != nil {
-		return nil, argErr(err)
-	}
-	interval, err := args.integer("interval_m", idee.DefaultProfileInterval, idee.MinProfileInterval, idee.MaxProfileInterval)
-	if err != nil {
-		return nil, argErr(err)
-	}
-	if err := idee.ValidateProfile(points, interval); err != nil {
-		return nil, argErr(err)
-	}
-	return client.Profile(ctx, points, interval)
-}
-
-func callTransform(ctx context.Context, client *idee.Client, args toolArgs) (any, error) {
-	for _, name := range []string{"x", "y", "source_epsg", "target_epsg"} {
-		if !args.has(name) {
-			return nil, argErr(fmt.Errorf("missing required argument %q", name))
-		}
-	}
-	x, err := numberText(args["x"], "x")
-	if err != nil {
-		return nil, argErr(err)
-	}
-	y, err := numberText(args["y"], "y")
-	if err != nil {
-		return nil, argErr(err)
-	}
-	src, err := args.integer("source_epsg", 0, 1, 99999)
-	if err != nil {
-		return nil, argErr(err)
-	}
-	dst, err := args.integer("target_epsg", 0, 1, 99999)
-	if err != nil {
-		return nil, argErr(err)
-	}
-	req, err := idee.NewTransformRequest(x, y, src, dst)
-	if err != nil {
-		return nil, argErr(err)
-	}
-	return client.Transform(ctx, req)
 }
 
 func searchTool(kinds ...string) func(context.Context, *idee.Client, toolArgs) (any, error) {
@@ -303,12 +204,6 @@ func listTools() []toolDefinition {
 	}
 	lat := num(26, 45, "WGS 84 latitude in decimal degrees.")
 	lon := num(-20, 6, "WGS 84 longitude in decimal degrees (negative = west).")
-	points := func(lo, hi int, desc string) map[string]any {
-		return map[string]any{
-			"type": "array", "minItems": lo, "maxItems": hi, "description": desc,
-			"items": object([]string{"lat", "lon"}, map[string]any{"lat": lat, "lon": lon}),
-		}
-	}
 	area := func(kind map[string]any) map[string]any {
 		return map[string]any{
 			"kind":     kind,
@@ -332,36 +227,7 @@ func listTools() []toolDefinition {
 	transport["iata"] = str("Exact IATA code (aerodromes only).")
 	transport["icao"] = str("Exact ICAO code (aerodromes only).")
 
-	epsgDesc := "Supported EPSG code."
 	return []toolDefinition{
-		{
-			Name:        "idee_get_elevation",
-			Description: "Terrain elevation in metres from the IGN MDT05 model for one point (lat, lon) or up to 100 points. Points offshore or outside Spanish coverage have status no_data and no elevation_m. IDEE fills sea cells near the coast with 0 m and status ok, so exactly 0 m may be sea, not land; a note flags it.",
-			InputSchema: object(nil, map[string]any{
-				"lat": lat, "lon": lon, "points": points(1, idee.MaxElevationPoints, "Several points, instead of lat and lon."),
-			}),
-			Annotations: ro,
-		},
-		{
-			Name:        "idee_elevation_profile",
-			Description: "Terrain elevation profile along a line of 2 to 50 points in Spain, with distances, minimum, maximum, ascent, and descent. Limited to 2000 samples. IDEE's processing time grows with the geographic extent of the line, not only with the sample count, and calls stop after 60 seconds: split long diagonal routes into shorter legs. Samples of exactly 0 m may be sea, because IDEE fills coastal sea cells with 0; offshore samples have status no_data.",
-			InputSchema: object([]string{"points"}, map[string]any{
-				"points":     points(2, idee.MaxProfileVertices, "Line vertices in order."),
-				"interval_m": integer(idee.MinProfileInterval, idee.MaxProfileInterval, idee.DefaultProfileInterval, "Approximate spacing between samples in metres."),
-			}),
-			Annotations: ro,
-		},
-		{
-			Name:        "idee_transform_coords",
-			Description: "Transform one coordinate pair in Spain between WGS 84, ETRS89, ED50, REGCAN95, UTM zones 28N to 31N, Web Mercator, and LAEA Europe. x is always longitude or easting; y is always latitude or northing.",
-			InputSchema: object([]string{"x", "y", "source_epsg", "target_epsg"}, map[string]any{
-				"x":           map[string]any{"type": "number", "description": "Longitude (degrees) or easting (metres)."},
-				"y":           map[string]any{"type": "number", "description": "Latitude (degrees) or northing (metres)."},
-				"source_epsg": map[string]any{"type": "integer", "enum": idee.SupportedEPSG(), "description": epsgDesc},
-				"target_epsg": map[string]any{"type": "integer", "enum": idee.SupportedEPSG(), "description": epsgDesc},
-			}),
-			Annotations: ro,
-		},
 		{
 			Name:        "idee_search_transport",
 			Description: "Search IGN/IDEE transport infrastructure: railway stations, road and railway kilometre posts, ports, aerodromes and heliports, and road links. Markerposts need a bbox, radius, km, or route_id; roads need a small bbox or radius.",

@@ -82,7 +82,7 @@ func newMockIDEE(t *testing.T) *mockIDEE {
 }
 
 func (m *mockIDEE) client() *idee.Client {
-	return idee.NewClient(idee.WithProcessesBaseURL(m.srv.URL), idee.WithFeaturesBaseURL(m.srv.URL), idee.WithRetryDelay(0))
+	return idee.NewClient(idee.WithFeaturesBaseURL(m.srv.URL), idee.WithRetryDelay(0))
 }
 
 func stationsJSON(name string) string {
@@ -106,12 +106,6 @@ func (m *mockIDEE) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Crs", "<http://www.opengis.net/def/crs/OGC/1.3/CRS84>")
 	switch r.URL.Path {
-	case "/processes/getElevation/execution":
-		_, _ = io.WriteString(w, `{"id":"GetElevacion","values":[648.1129760742188]}`)
-	case "/processes/elevationProfile/execution":
-		_, _ = io.WriteString(w, `{"crs":4326,"values":[[-3.7038,40.4168,648.1],[-3.7,40.42,655.8]],"distancias_sub":[479.8]}`)
-	case "/processes/coordinatesTransform/execution":
-		_, _ = io.WriteString(w, `{"x":440290.45805394615,"y":4474257.381891726}`)
 	case "/collections/railwaystationnode/items", "/collections/damorweir/items":
 		m.mu.Lock()
 		out := m.searchOut
@@ -194,7 +188,7 @@ func TestHandshakeAndToolsList(t *testing.T) {
 	if err := json.Unmarshal(listResp.Result, &listResult); err != nil {
 		t.Fatalf("tools/list result: %v", err)
 	}
-	wantNames := []string{"idee_get_elevation", "idee_elevation_profile", "idee_transform_coords", "idee_search_transport", "idee_search_hydrography"}
+	wantNames := []string{"idee_search_transport", "idee_search_hydrography"}
 	if len(listResult.Tools) != len(wantNames) {
 		t.Fatalf("tools count = %d, want %d", len(listResult.Tools), len(wantNames))
 	}
@@ -354,7 +348,7 @@ func TestDuplicateActiveIDCollisionAndLateCompletion(t *testing.T) {
 		t.Fatalf("initialize response: %+v", r)
 	}
 	writeLine(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	writeLine(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"idee_get_elevation","arguments":{"lat":40.4168,"lon":-3.7038}}}`)
+	writeLine(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"idee_search_transport","arguments":{"kind":"stations"}}}`)
 	select {
 	case <-m.blocked:
 	case <-time.After(2 * time.Second):
@@ -375,7 +369,7 @@ func TestDuplicateActiveIDCollisionAndLateCompletion(t *testing.T) {
 	// Second scenario: EOF arrives while a tool call is still in flight; late completion must not panic.
 	m.blockCh = make(chan struct{})
 	m.blocked = make(chan struct{}, 1)
-	writeLine(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"idee_get_elevation","arguments":{"lat":40.4168,"lon":-3.7038}}}`)
+	writeLine(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"idee_search_transport","arguments":{"kind":"stations"}}}`)
 	select {
 	case <-m.blocked:
 	case <-time.After(2 * time.Second):
@@ -420,7 +414,7 @@ func TestIteratorShutdownTimeoutAndNoPanic(t *testing.T) {
 	writeLine(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":%s}`, initParamsJSON("2025-06-18")))
 	_ = readFrame(t, outW.ch, 2*time.Second)
 	writeLine(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	writeLine(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"idee_get_elevation","arguments":{"lat":40.4168,"lon":-3.7038}}}`)
+	writeLine(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"idee_search_transport","arguments":{"kind":"stations"}}}`)
 	select {
 	case <-m.blocked:
 	case <-time.After(2 * time.Second):
@@ -567,7 +561,7 @@ func TestNotificationCancellation(t *testing.T) {
 	writeLine(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":%s}`, initParamsJSON("2025-06-18")))
 	_ = readFrame(t, outW.ch, 2*time.Second)
 	writeLine(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	writeLine(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"idee_get_elevation","arguments":{"lat":40.4168,"lon":-3.7038}}}`)
+	writeLine(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"idee_search_transport","arguments":{"kind":"stations"}}}`)
 	select {
 	case <-m.blocked:
 	case <-time.After(2 * time.Second):

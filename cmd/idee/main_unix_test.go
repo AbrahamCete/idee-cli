@@ -38,7 +38,7 @@ func TestMainInvalidOverridesFailClosed(t *testing.T) {
 	}))
 	defer proxySrv.Close()
 
-	for _, env := range []string{"IDEE_PROCESSES_BASE_URL=", "IDEE_FEATURES_BASE_URL=   \t  ", "IDEE_FEATURES_BASE_URL=http://example.com"} {
+	for _, env := range []string{"IDEE_FEATURES_BASE_URL=", "IDEE_FEATURES_BASE_URL=   \t  ", "IDEE_FEATURES_BASE_URL=http://example.com"} {
 		t.Run(env, func(t *testing.T) {
 			proxyHits.Store(0)
 			cmd := exec.Command(bin, "stations")
@@ -231,7 +231,7 @@ func TestMainInvalidBaseURLOnFullStderrPipeExitsBoundedAndHandlesSIGTERM(t *test
 			defer r.Close()
 			fillPipePortably(t, w)
 			cmd := exec.Command(bin, args...)
-			cmd.Env = append(os.Environ(), "IDEE_PROCESSES_BASE_URL=")
+			cmd.Env = append(os.Environ(), "IDEE_FEATURES_BASE_URL=")
 			cmd.Stderr = w
 			if err := cmd.Start(); err != nil {
 				_ = w.Close()
@@ -245,7 +245,7 @@ func TestMainInvalidBaseURLOnFullStderrPipeExitsBoundedAndHandlesSIGTERM(t *test
 			select {
 			case err := <-waitDone:
 				if err == nil {
-					t.Fatal("expected non-zero exit for blank IDEE_PROCESSES_BASE_URL")
+					t.Fatal("expected non-zero exit for blank IDEE_FEATURES_BASE_URL")
 				}
 			case <-time.After(1500 * time.Millisecond):
 				_ = cmd.Process.Kill()

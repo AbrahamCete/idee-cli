@@ -1,18 +1,15 @@
 // Package idee queries the Spanish Spatial Data Infrastructure (IDEE / IGN) OGC API
-// Processes and OGC API Features services in a strictly read-only way.
+// Features service, for transport and hydrography, in a strictly read-only way.
 package idee
 
 import "time"
 
 const (
-	// DefaultProcessesURL is the production OGC API Processes origin.
-	DefaultProcessesURL = "https://api-processes.idee.es"
 	// DefaultFeaturesURL is the production OGC API Features origin.
 	DefaultFeaturesURL = "https://api-features.idee.es"
 
-	// ProcessesEnv and FeaturesEnv name the loopback-only testing overrides.
-	ProcessesEnv = "IDEE_PROCESSES_BASE_URL"
-	FeaturesEnv  = "IDEE_FEATURES_BASE_URL"
+	// FeaturesEnv names the loopback-only testing override.
+	FeaturesEnv = "IDEE_FEATURES_BASE_URL"
 
 	// UserAgent identifies this tool honestly to the upstream services.
 	UserAgent = "idee-cli/0.1 (+https://github.com/AbrahamCete/idee-cli)"
@@ -23,20 +20,12 @@ const (
 	AttributionText = "IGN / IDEE"
 	LicenseText     = "CC-BY 4.0"
 	LicenseURL      = "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf"
-
-	datasetMDT05     = "MDT05 digital terrain model (PNOA)"
-	datasetTransform = "IDEE coordinate transformation service"
 )
 
 // ValidationError reports invalid user input, detected before any network I/O.
 type ValidationError struct{ Message string }
 
 func (e *ValidationError) Error() string { return e.Message }
-
-// NotFoundError reports that the service answered but holds no value for the query.
-type NotFoundError struct{ Message string }
-
-func (e *NotFoundError) Error() string { return e.Message }
 
 // UpstreamError reports a service, transport, or response-integrity failure.
 type UpstreamError struct {
@@ -58,82 +47,15 @@ type Source struct {
 	Loopback    bool   `json:"loopback_override,omitempty"`
 }
 
-func (e *endpoint) source(dataset string) Source {
+func (c *Client) source(dataset string) Source {
 	return Source{
 		Attribution: AttributionText,
 		License:     LicenseText,
 		LicenseURL:  LicenseURL,
 		Dataset:     dataset,
-		ServiceURL:  e.baseURL,
-		Loopback:    e.loopback(),
+		ServiceURL:  c.baseURL,
+		Loopback:    isLoopbackBaseURL(c.baseURL),
 	}
-}
-
-// Sample status values.
-const (
-	StatusOK     = "ok"
-	StatusNoData = "no_data"
-)
-
-// ElevationPoint is one queried point. ElevationM is absent when MDT05 has no value there.
-type ElevationPoint struct {
-	Lat        float64  `json:"lat"`
-	Lon        float64  `json:"lon"`
-	ElevationM *float64 `json:"elevation_m,omitempty"`
-	Status     string   `json:"status"`
-}
-
-// ElevationResult is the outcome of a point elevation query, in input order.
-type ElevationResult struct {
-	Source      Source           `json:"source"`
-	CRS         string           `json:"crs"`
-	Points      []ElevationPoint `json:"points"`
-	NoDataCount int              `json:"no_data_count"`
-	Notes       []string         `json:"notes,omitempty"`
-}
-
-// ProfileSample is one point along a profile.
-type ProfileSample struct {
-	Lat        float64  `json:"lat"`
-	Lon        float64  `json:"lon"`
-	DistanceM  float64  `json:"distance_m"`
-	ElevationM *float64 `json:"elevation_m,omitempty"`
-	Status     string   `json:"status"`
-}
-
-// ProfileResult is an elevation profile. Ascent and descent are omitted when any sample
-// has no data, because a gap would silently understate them.
-type ProfileResult struct {
-	Source        Source          `json:"source"`
-	CRS           string          `json:"crs"`
-	IntervalM     int             `json:"requested_interval_m"`
-	LengthM       float64         `json:"length_m"`
-	SampleCount   int             `json:"sample_count"`
-	NoDataCount   int             `json:"no_data_count"`
-	MinElevationM *float64        `json:"min_elevation_m,omitempty"`
-	MaxElevationM *float64        `json:"max_elevation_m,omitempty"`
-	AscentM       *float64        `json:"ascent_m,omitempty"`
-	DescentM      *float64        `json:"descent_m,omitempty"`
-	Samples       []ProfileSample `json:"samples"`
-	Notes         []string        `json:"notes,omitempty"`
-}
-
-// CRSPosition is a coordinate pair in a named CRS. X is longitude or easting; Y is
-// latitude or northing.
-type CRSPosition struct {
-	EPSG  int     `json:"epsg"`
-	Name  string  `json:"name"`
-	Units string  `json:"units"`
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-}
-
-// TransformResult is the outcome of a coordinate transformation.
-type TransformResult struct {
-	Source Source      `json:"source"`
-	Input  CRSPosition `json:"input"`
-	Output CRSPosition `json:"output"`
-	Notes  []string    `json:"notes,omitempty"`
 }
 
 // Feature is one normalized infrastructure record. Attributes that IDEE leaves null,
@@ -217,7 +139,7 @@ type SearchResult struct {
 	Notes          []string       `json:"notes,omitempty"`
 }
 
-// CatalogEntry describes one exposed upstream collection or process.
+// CatalogEntry describes one exposed upstream collection.
 type CatalogEntry struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
@@ -232,10 +154,9 @@ type Exclusion struct {
 	Reason string `json:"reason"`
 }
 
-// CatalogResult lists the exposed resources, checked live against IDEE.
+// CatalogResult lists the exposed collections, checked live against IDEE.
 type CatalogResult struct {
 	Sources     []Source       `json:"sources"`
 	Collections []CatalogEntry `json:"collections"`
-	Processes   []CatalogEntry `json:"processes"`
 	Excluded    []Exclusion    `json:"excluded"`
 }

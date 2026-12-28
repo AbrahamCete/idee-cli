@@ -1,13 +1,15 @@
 # idee-cli
 
-`idee` is a command-line tool and read-only MCP server for Spain's Spatial Data
-Infrastructure (IDEE), run by the Instituto Geográfico Nacional (IGN). It answers three
-kinds of questions:
+`idee` is a command-line tool and read-only MCP server for the transport and hydrography
+data of Spain's Spatial Data Infrastructure (IDEE), run by the Instituto Geográfico
+Nacional (IGN):
 
-- **Terrain**: the elevation of a point, or an elevation profile along a line (MDT05).
-- **Coordinates**: transformations between WGS 84, ETRS89, ED50, REGCAN95, and UTM.
-- **Infrastructure**: railway stations, kilometre posts, ports, aerodromes, road links,
-  dams, and wetlands, by name, bounding box, or distance.
+- **Transport**: railway stations, road and railway kilometre posts, ports, aerodromes, and
+  road links.
+- **Hydrography**: dams, weirs, and wetlands.
+
+You can search by name, code, bounding box, or distance. For terrain elevation, elevation
+profiles, and coordinate transformations, use `ign-cli`.
 
 It needs no API key, stores nothing, and has no dependencies outside the Go standard library.
 
@@ -26,13 +28,10 @@ CGO_ENABLED=0 go build -o idee ./cmd/idee
 ## Quick start
 
 ```sh
-idee elevation --lat 40.4168 --lon -3.7038 --human
-# 40.4168, -3.7038: 648.11 m
-
 idee stations --lat 40.4168 --lon -3.7038 --radius 1000 --limit 5
 idee dams --name almendra
-idee profile --points "40.4168,-3.7038;40.42,-3.70" --interval 50
-idee transform --x -3.7038 --y 40.4168 --from 4326 --to 25830
+idee markerposts --lat 40.4168 --lon -3.7038 --radius 5000 --network road
+idee infra --kind aerodromes --iata MAD --human
 ```
 
 Output is JSON by default. Add `--human` for terminal-safe text.
@@ -41,9 +40,6 @@ Output is JSON by default. Add `--human` for terminal-safe text.
 
 | Command | Purpose | Main flags |
 |---|---|---|
-| `elevation` | Elevation of 1 to 100 points | `--lat --lon`, or `--points "lat,lon;lat,lon"` |
-| `profile` | Elevation profile, 2 to 50 vertices, up to 2000 samples | `--points`, `--interval` |
-| `transform` | One coordinate pair between reference systems | `--x --y --from --to` |
 | `stations` | Railway stations, halts, and depots | `--name`, `--code`, area |
 | `markerposts` | Road and railway kilometre posts | `--km`, `--network`, `--route`, area |
 | `dams` | Dams and weirs | `--name`, area |
@@ -70,37 +66,25 @@ queries on them can take many seconds, so `idee` refuses them before contacting 
 A radius or name search reads every candidate before ranking. If there are too many, it
 stops with exit code 2 instead of ranking an incomplete list.
 
-### Long profiles
-
-IDEE's processing time grows with the geographic extent of the line, not only with the
-number of samples: Sevilla to Valencia takes about 40 seconds with only 109 samples, and
-longer diagonals can exceed the default 60 seconds. For long diagonal routes, request
-shorter legs, or raise `--timeout` (the MCP server always stops at 60 seconds).
-
 ## How to read the results
 
-- **Missing is not zero.** Points offshore or outside Spanish coverage have
-  `"status": "no_data"` and no `elevation_m`.
-- **Zero may be sea.** IDEE's MDT05 fills sea cells near the coast with `0` m, which arrive
-  with `"status": "ok"`. They cannot be told apart from land at sea level, so any result of
-  exactly 0 m carries a note. In a profile they also count towards the minimum, ascent, and
-  descent.
+- **Missing is not zero.** Values that IDEE leaves empty or fills with a sentinel are omitted,
+  and a feature without a usable position says so in `geometry_status`.
 - **Totals are exact.** `number_matched` counts the matches after every filter, and
   `truncated` with `next_offset` tells you when more remain. `upstream` keeps the counts
   that IDEE itself declared.
 - **Distances** are Haversine metres to the nearest part of the feature, and 0 inside a
-  polygon. Profile lengths use the WGS 84 ellipsoid.
+  polygon.
 - **Lines and polygons** (dams, wetlands, roads) report `geometry_bbox` rather than an
   invented centre point.
 - **Names** match without regard to case or accents. Most dams and wetlands have no name
   in IDEE, so search by area to list them all.
 - **Kilometre posts** carry IDEE route ids, not road names such as A-4.
 - **`altitude_as_published`** on aerodromes is copied unchanged, and some values are wrong:
-  Madrid-Barajas appears as 6090.21 metres. Use `elevation` for terrain height.
+  Madrid-Barajas appears as 6090.21 metres. Use `ign-cli` for terrain height.
 - **Dam crests** outside a plausible range (elevation above 0 and up to 3,800 m, length above
   0 and up to 100 km) are omitted with a note: IDEE fills some unknown values with 0, 9999,
   or 99999.
-- **Elevations are terrain heights** from a 5 m model, not surveyed or building heights.
 
 ## MCP server
 
@@ -116,13 +100,10 @@ shorter legs, or raise `--timeout` (the MCP server always stops at 60 seconds).
 
 | Tool | Purpose |
 |---|---|
-| `idee_get_elevation` | Elevation of one or several points |
-| `idee_elevation_profile` | Elevation profile along a line |
-| `idee_transform_coords` | Coordinate transformation |
 | `idee_search_transport` | Stations, kilometre posts, ports, aerodromes, roads |
 | `idee_search_hydrography` | Dams and wetlands |
 
-Every tool is annotated as read-only, non-destructive, idempotent, and open-world.
+Both tools are annotated as read-only, non-destructive, idempotent, and open-world.
 Arguments are validated before any network request.
 
 ## Exit codes
@@ -132,37 +113,35 @@ Arguments are validated before any network request.
 | 0 | Success, including searches without matches |
 | 1 | Upstream, network, rate-limit, malformed response, timeout, or write error |
 | 2 | Invalid arguments or environment, or a query too broad to rank |
-| 3 | No elevation data at any requested position |
 
 ## Network behaviour
 
-Requests go only to `https://api-processes.idee.es` and `https://api-features.idee.es`,
-with an honest `User-Agent`. Redirects must keep the same origin, path, query, and method.
+Requests go only to `https://api-features.idee.es`, always as `GET`, with an honest
+`User-Agent`. Redirects must keep the same origin, path, and query.
 Only HTTP 503 is retried, once, and only when `Retry-After` is absent or at most 5 seconds.
 Responses are capped at 16 MiB, and feature coordinates are accepted only when the
 `Content-Crs` header declares CRS84.
 
 IDEE's Features service sometimes accepts a connection and then sends nothing. `idee` gives
 up after 20 seconds without response headers, exits with code 1, and does not retry; run the
-command again later. The terrain and coordinate processes can legitimately stay silent for
-longer, so only `--timeout` limits them.
+command again later.
 
-`IDEE_PROCESSES_BASE_URL` and `IDEE_FEATURES_BASE_URL` redirect each service to a loopback
-server for testing. Any other value, including a blank one, exits with code 2.
+`IDEE_FEATURES_BASE_URL` redirects requests to a loopback server for testing. Any other
+value, including a blank one, exits with code 2.
 
 ## What is not included
 
+- **Terrain elevation, elevation profiles, and coordinate transformations**: use `ign-cli`.
+  This tool never contacts `api-processes.idee.es`.
 - **Addresses and geocoding**: use CartoCiudad.
 - **Flood hazard**: use `inundabilidad-cli`.
 - **Geodetic networks, tide gauges, and place names**: use `ign-geodesia-cli`.
-- **Solar radiation**: IDEE's process returned a database error for a documented point
-  query when this version was built.
 
 ## Development
 
 ```sh
 go test -race -cover ./...                  # offline
-IDEE_LIVE=1 go test -run TestLive ./...     # queries the real services
+IDEE_LIVE=1 go test -run TestLive ./...     # queries the real service
 ```
 
 ## Data licence

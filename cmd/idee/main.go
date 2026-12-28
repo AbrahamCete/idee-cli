@@ -76,24 +76,14 @@ func main() {
 	}()
 
 	var opts []idee.ClientOption
-	for _, override := range []struct {
-		env    string
-		option func(string) idee.ClientOption
-	}{
-		{idee.ProcessesEnv, idee.WithProcessesBaseURL},
-		{idee.FeaturesEnv, idee.WithFeaturesBaseURL},
-	} {
-		raw, ok := os.LookupEnv(override.env)
-		if !ok {
-			continue
-		}
-		validated, err := idee.ValidateLoopbackBaseURL(override.env, raw)
+	if raw, ok := os.LookupEnv(idee.FeaturesEnv); ok {
+		validated, err := idee.ValidateLoopbackBaseURL(idee.FeaturesEnv, raw)
 		if err != nil {
 			code := cli.WriteErrorContext(ctx, os.Stderr, cli.EffectiveHumanFlag(os.Args[1:]), err)
 			close(appDone)
 			os.Exit(code)
 		}
-		opts = append(opts, override.option(validated))
+		opts = append(opts, idee.WithFeaturesBaseURL(validated))
 	}
 
 	ver := resolveVersion()

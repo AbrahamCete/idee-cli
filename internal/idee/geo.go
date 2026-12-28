@@ -13,7 +13,6 @@ import (
 const (
 	wgs84A = 6378137.0
 	wgs84F = 1 / 298.257223563
-	wgs84B = wgs84A * (1 - wgs84F)
 	// earthMeanRadius is the IUGG mean radius used for Haversine distances.
 	earthMeanRadius = 6371008.8
 	// minCurvatureRadius is the smallest WGS 84 radius of curvature, a(1-e²), reached by
@@ -182,48 +181,6 @@ func radiusBBox(p Point, radius float64) BBox {
 	down := func(v float64) float64 { return (math.Floor(v*bboxDecimals) - 1) / bboxDecimals }
 	up := func(v float64) float64 { return (math.Ceil(v*bboxDecimals) + 1) / bboxDecimals }
 	return BBox{down(p.Lon - dLon), down(p.Lat - dLat), up(p.Lon + dLon), up(p.Lat + dLat)}
-}
-
-// geodesic returns the WGS 84 ellipsoidal distance in metres (Vincenty inverse). Spain's
-// extent is far from the antipodal region where the iteration may fail to converge.
-func geodesic(a, b Point) float64 {
-	if a == b {
-		return 0
-	}
-	u1 := math.Atan((1 - wgs84F) * math.Tan(radians(a.Lat)))
-	u2 := math.Atan((1 - wgs84F) * math.Tan(radians(b.Lat)))
-	l := radians(b.Lon - a.Lon)
-	sinU1, cosU1 := math.Sincos(u1)
-	sinU2, cosU2 := math.Sincos(u2)
-	lambda := l
-	var sinSigma, cosSigma, sigma, cosSqAlpha, cos2SigmaM float64
-	for i := 0; i < 100; i++ {
-		sinL, cosL := math.Sincos(lambda)
-		sinSigma = math.Hypot(cosU2*sinL, cosU1*sinU2-sinU1*cosU2*cosL)
-		if sinSigma == 0 {
-			return 0
-		}
-		cosSigma = sinU1*sinU2 + cosU1*cosU2*cosL
-		sigma = math.Atan2(sinSigma, cosSigma)
-		sinAlpha := cosU1 * cosU2 * sinL / sinSigma
-		cosSqAlpha = 1 - sinAlpha*sinAlpha
-		cos2SigmaM = 0
-		if cosSqAlpha != 0 {
-			cos2SigmaM = cosSigma - 2*sinU1*sinU2/cosSqAlpha
-		}
-		c := wgs84F / 16 * cosSqAlpha * (4 + wgs84F*(4-3*cosSqAlpha))
-		prev := lambda
-		lambda = l + (1-c)*wgs84F*sinAlpha*(sigma+c*sinSigma*(cos2SigmaM+c*cosSigma*(-1+2*cos2SigmaM*cos2SigmaM)))
-		if math.Abs(lambda-prev) < 1e-13 {
-			break
-		}
-	}
-	uSq := cosSqAlpha * (wgs84A*wgs84A - wgs84B*wgs84B) / (wgs84B * wgs84B)
-	bigA := 1 + uSq/16384*(4096+uSq*(-768+uSq*(320-175*uSq)))
-	bigB := uSq / 1024 * (256 + uSq*(-128+uSq*(74-47*uSq)))
-	dSigma := bigB * sinSigma * (cos2SigmaM + bigB/4*(cosSigma*(-1+2*cos2SigmaM*cos2SigmaM)-
-		bigB/6*cos2SigmaM*(-3+4*sinSigma*sinSigma)*(-3+4*cos2SigmaM*cos2SigmaM)))
-	return wgs84B * bigA * (sigma - dSigma)
 }
 
 func inSpain(lon, lat float64) bool {

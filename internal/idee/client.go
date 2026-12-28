@@ -1,7 +1,6 @@
 package idee
 
 import (
-	"bytes"
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
@@ -30,7 +29,7 @@ import (
 const (
 	defaultHTTPTimeout = DefaultTimeout
 	// Healthy Features answers start within a few seconds, but the service sometimes accepts
-	// a request and stays silent. Processes has no such limit: long profiles take 30-50 s.
+	// a request and stays silent.
 	defaultFeaturesHeaderTimeout = 20 * time.Second
 	defaultRetryDelay            = 400 * time.Millisecond
 	maxRetryAfterSecs            = 5
@@ -48,14 +47,9 @@ func (e *nonRetryableError) Unwrap() error { return e.err }
 // ClientOption configures a Client.
 type ClientOption func(*Client)
 
-// WithProcessesBaseURL overrides the OGC API Processes base URL.
-func WithProcessesBaseURL(raw string) ClientOption {
-	return func(c *Client) { c.processes.baseURL = normalizeBaseURL(ProcessesEnv, raw) }
-}
-
 // WithFeaturesBaseURL overrides the OGC API Features base URL.
 func WithFeaturesBaseURL(raw string) ClientOption {
-	return func(c *Client) { c.features.baseURL = normalizeBaseURL(FeaturesEnv, raw) }
+	return func(c *Client) { c.baseURL = normalizeBaseURL(FeaturesEnv, raw) }
 }
 
 func normalizeBaseURL(name, raw string) string {
@@ -221,18 +215,10 @@ func isLoopbackBaseURL(raw string) bool {
 	return isLoopbackHost(u.Hostname())
 }
 
-// endpoint is one upstream service with its own origin-bound HTTP client.
-type endpoint struct {
-	baseURL    string
-	httpClient *http.Client
-}
-
-func (e *endpoint) loopback() bool { return isLoopbackBaseURL(e.baseURL) }
-
-// Client is a hardened read-only client for the IDEE OGC API Processes and Features services.
+// Client is a hardened read-only client for the IDEE OGC API Features service.
 type Client struct {
-	processes  endpoint
-	features   endpoint
+	baseURL    string
+	httpClient *http.Client // bound to the baseURL origin
 	customHTTP *http.Client
 	retryDelay time.Duration
 	nowFunc    func() time.Time
@@ -248,8 +234,7 @@ func withFeaturesHeaderTimeout(d time.Duration) ClientOption {
 // NewClient constructs a hardened read-only IDEE client.
 func NewClient(opts ...ClientOption) *Client {
 	c := &Client{
-		processes:  endpoint{baseURL: DefaultProcessesURL},
-		features:   endpoint{baseURL: DefaultFeaturesURL},
+		baseURL:    DefaultFeaturesURL,
 		retryDelay: defaultRetryDelay,
 		nowFunc:    time.Now,
 
@@ -260,13 +245,12 @@ func NewClient(opts ...ClientOption) *Client {
 			opt(c)
 		}
 	}
-	c.processes.httpClient = newHTTPClient(c.processes.baseURL, c.customHTTP, 0)
-	c.features.httpClient = newHTTPClient(c.features.baseURL, c.customHTTP, c.featuresHeaderTimeout)
+	c.httpClient = newHTTPClient(c.baseURL, c.customHTTP, c.featuresHeaderTimeout)
 	return c
 }
 
 // newHTTPClient builds an origin-bound client. headerTimeout bounds the wait for response
-// headers once a request is sent; 0 leaves only the context deadline.
+// headers once a request is sent.
 func newHTTPClient(baseURL string, custom *http.Client, headerTimeout time.Duration) *http.Client {
 	if custom != nil {
 		cloned := *custom
@@ -363,10 +347,6 @@ func makeRedirectChecker(baseRaw string) func(req *http.Request, via []*http.Req
 		}
 		if req.URL.User != nil {
 			return &nonRetryableError{err: &UpstreamError{Message: "upstream redirect contained credentials (blocked)"}}
-		}
-		// 301, 302, and 303 turn a POST into a bodyless GET, which is a different query.
-		if len(via) > 0 && via[0].Method != req.Method {
-			return &nonRetryableError{err: &UpstreamError{Message: "upstream redirect changed the request method (blocked)"}}
 		}
 		if req.URL.Fragment != "" {
 			return &nonRetryableError{err: &UpstreamError{Message: "upstream redirect contained fragment (blocked)"}}
@@ -524,11 +504,8 @@ func sameApprovedRedirectQuery(initURL, targetURL *url.URL) bool {
 }
 
 type requestSpec struct {
-	ep         *endpoint
-	method     string
 	actionPath string
 	query      url.Values
-	body       []byte
 	actionName string
 }
 
@@ -544,7 +521,7 @@ func (c *Client) doRequest(ctx context.Context, spec requestSpec) (*response, er
 		ctx, cancel = context.WithTimeout(ctx, defaultHTTPTimeout)
 		defer cancel()
 	}
-	endpoint := spec.ep.baseURL + spec.actionPath
+	endpoint := c.baseURL + spec.actionPath
 	if len(spec.query) > 0 {
 		endpoint += "?" + spec.query.Encode()
 	}
@@ -604,20 +581,13 @@ func (c *Client) doRequest(ctx context.Context, spec requestSpec) (*response, er
 
 // doSingle performs one attempt. Only HTTP 503 with an acceptable Retry-After is retryable.
 func (c *Client) doSingle(ctx context.Context, endpoint string, spec requestSpec) (res *response, retry bool, wait time.Duration, err error) {
-	var bodyReader io.Reader
-	if spec.body != nil {
-		bodyReader = bytes.NewReader(spec.body)
-	}
-	req, err := http.NewRequestWithContext(ctx, spec.method, endpoint, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, false, -1, &nonRetryableError{err: &UpstreamError{Message: fmt.Sprintf("failed to build request for %s", spec.actionName)}}
 	}
 	req.Header.Set("Accept", "application/json, application/geo+json;q=0.9")
 	req.Header.Set("User-Agent", UserAgent)
-	if spec.body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := spec.ep.httpClient.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, false, -1, ctx.Err()
@@ -726,17 +696,8 @@ func isJSONMediaType(raw string) bool {
 	return err == nil && (mt == "application/json" || mt == "application/geo+json")
 }
 
-func (c *Client) get(ctx context.Context, ep *endpoint, path string, query url.Values, name string) (*response, error) {
-	return c.doRequest(ctx, requestSpec{ep: ep, method: http.MethodGet, actionPath: path, query: query, actionName: name})
-}
-
-// execute runs a synchronous OGC process. The POST is read-only: every allowlisted
-// process computes a value and stores nothing.
-func (c *Client) execute(ctx context.Context, process string, payload []byte, name string) (*response, error) {
-	return c.doRequest(ctx, requestSpec{
-		ep: &c.processes, method: http.MethodPost, actionPath: "/processes/" + process + "/execution",
-		body: payload, actionName: name,
-	})
+func (c *Client) get(ctx context.Context, path string, query url.Values, name string) (*response, error) {
+	return c.doRequest(ctx, requestSpec{actionPath: path, query: query, actionName: name})
 }
 
 func readBoundedBody(r io.Reader, maxBytes int, contentLen int64) ([]byte, bool, error) {

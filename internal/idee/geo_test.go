@@ -66,6 +66,50 @@ func TestParseBBox(t *testing.T) {
 	}
 }
 
+const wgs84B = wgs84A * (1 - wgs84F)
+
+// geodesic returns the WGS 84 ellipsoidal distance in metres (Vincenty inverse). Spain's
+// extent is far from the antipodal region where the iteration may fail to converge.
+func geodesic(a, b Point) float64 {
+	if a == b {
+		return 0
+	}
+	u1 := math.Atan((1 - wgs84F) * math.Tan(radians(a.Lat)))
+	u2 := math.Atan((1 - wgs84F) * math.Tan(radians(b.Lat)))
+	l := radians(b.Lon - a.Lon)
+	sinU1, cosU1 := math.Sincos(u1)
+	sinU2, cosU2 := math.Sincos(u2)
+	lambda := l
+	var sinSigma, cosSigma, sigma, cosSqAlpha, cos2SigmaM float64
+	for i := 0; i < 100; i++ {
+		sinL, cosL := math.Sincos(lambda)
+		sinSigma = math.Hypot(cosU2*sinL, cosU1*sinU2-sinU1*cosU2*cosL)
+		if sinSigma == 0 {
+			return 0
+		}
+		cosSigma = sinU1*sinU2 + cosU1*cosU2*cosL
+		sigma = math.Atan2(sinSigma, cosSigma)
+		sinAlpha := cosU1 * cosU2 * sinL / sinSigma
+		cosSqAlpha = 1 - sinAlpha*sinAlpha
+		cos2SigmaM = 0
+		if cosSqAlpha != 0 {
+			cos2SigmaM = cosSigma - 2*sinU1*sinU2/cosSqAlpha
+		}
+		c := wgs84F / 16 * cosSqAlpha * (4 + wgs84F*(4-3*cosSqAlpha))
+		prev := lambda
+		lambda = l + (1-c)*wgs84F*sinAlpha*(sigma+c*sinSigma*(cos2SigmaM+c*cosSigma*(-1+2*cos2SigmaM*cos2SigmaM)))
+		if math.Abs(lambda-prev) < 1e-13 {
+			break
+		}
+	}
+	uSq := cosSqAlpha * (wgs84A*wgs84A - wgs84B*wgs84B) / (wgs84B * wgs84B)
+	bigA := 1 + uSq/16384*(4096+uSq*(-768+uSq*(320-175*uSq)))
+	bigB := uSq / 1024 * (256 + uSq*(-128+uSq*(74-47*uSq)))
+	dSigma := bigB * sinSigma * (cos2SigmaM + bigB/4*(cosSigma*(-1+2*cos2SigmaM*cos2SigmaM)-
+		bigB/6*cos2SigmaM*(-3+4*sinSigma*sinSigma)*(-3+4*cos2SigmaM*cos2SigmaM)))
+	return wgs84B * bigA * (sigma - dSigma)
+}
+
 // destination solves the direct problem on a sphere of the given radius.
 func destination(p Point, bearing, dist, radius float64) Point {
 	d, la, lo := dist/radius, radians(p.Lat), radians(p.Lon)
@@ -99,7 +143,7 @@ func TestDistances(t *testing.T) {
 	if d := Haversine(Point{40, 0}, Point{41, 0}); math.Abs(d-111195.0797) > 0.01 {
 		t.Errorf("Haversine = %v", d)
 	}
-	// IDEE reports 1110.4 m and 848.7 m for these legs on the ellipsoid.
+	// IDEE itself reports 1110.4 m and 848.7 m for these legs, which checks the test helper.
 	if d := geodesic(Point{40.42, -3.70}, Point{40.43, -3.70}); math.Abs(d-1110.4) > 0.06 {
 		t.Errorf("meridian geodesic = %v", d)
 	}

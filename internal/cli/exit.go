@@ -18,7 +18,6 @@ const (
 	ExitOK       = 0
 	ExitUpstream = 1
 	ExitUsage    = 2
-	ExitNotFound = 3
 
 	writeChunkSize        = 32 * 1024
 	stderrDiagnosticLimit = 250 * time.Millisecond
@@ -138,10 +137,6 @@ func classifyError(err error) (int, cliErrorBody) {
 	var valErr *idee.ValidationError
 	if errors.As(err, &valErr) {
 		return ExitUsage, cliErrorBody{Code: "invalid_arguments", Message: valErr.Message}
-	}
-	var nfErr *idee.NotFoundError
-	if errors.As(err, &nfErr) {
-		return ExitNotFound, cliErrorBody{Code: "not_found", Message: nfErr.Message}
 	}
 	var upErr *idee.UpstreamError
 	if errors.As(err, &upErr) {
