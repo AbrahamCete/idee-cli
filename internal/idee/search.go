@@ -74,7 +74,7 @@ func normalizeName(raw string) (string, error) {
 	if utf8.RuneCountInString(name) > maxNameRunes {
 		return "", invalidf("name must be at most %d characters", maxNameRunes)
 	}
-	folded := foldText(name)
+	folded := foldName(name)
 	letters := 0
 	for _, r := range folded {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
@@ -94,15 +94,15 @@ func ValidateSearch(q SearchQuery) error {
 }
 
 type searchPlan struct {
-	col        *collection
-	bbox       *BBox
-	filter     string
-	foldedName string
-	center     *Point
+	col    *collection
+	bbox   *BBox
+	filter string
+	name   *nameMatcher
+	center *Point
 }
 
 // exhaustive reports whether every candidate must be fetched before filtering or ranking.
-func (p searchPlan) exhaustive() bool { return p.center != nil || p.foldedName != "" }
+func (p searchPlan) exhaustive() bool { return p.center != nil || p.name != nil }
 
 func prepareSearch(q SearchQuery) (SearchQuery, searchPlan, error) {
 	var plan searchPlan
@@ -152,13 +152,15 @@ func prepareSearch(q SearchQuery) (SearchQuery, searchPlan, error) {
 		if !col.hasName {
 			return fail("%s have no name in IDEE; use a bbox or a radius", col.kind)
 		}
-		if plan.foldedName, err = normalizeName(*q.Name); err != nil {
+		folded, err := normalizeName(*q.Name)
+		if err != nil {
 			return q, plan, err
 		}
-		filters = append(filters, "nombre ILIKE '"+namePattern(plan.foldedName)+"'")
+		plan.name = newNameMatcher(col.kind, folded)
+		filters = append(filters, plan.name.filter())
 	}
 	for _, f := range []struct{ value, name, kind, field, extra string }{
-		{q.Code, "station code", KindStations, "stationcode", ""},
+		{q.Code, "station code", KindStations, "stationcode", "-"},
 		{q.IATA, "IATA code", KindAerodromes, "cod_iata", ""},
 		{q.ICAO, "ICAO code", KindAerodromes, "cod_icao", ""},
 		{q.RouteID, "route id", KindMarkerposts, "localid_vial", "_"},
@@ -172,6 +174,12 @@ func prepareSearch(q SearchQuery) (SearchQuery, searchPlan, error) {
 		v := strings.ToUpper(f.value)
 		if len(v) > 40 || !isAlnum(v, f.extra) {
 			return fail("%s has an invalid format", f.name)
+		}
+		if f.kind == KindStations {
+			if codes := stationCodes(v); len(codes) > 1 {
+				filters = append(filters, f.field+" IN ('"+strings.Join(codes, "','")+"')")
+				continue
+			}
 		}
 		filters = append(filters, f.field+" = '"+v+"'")
 	}
@@ -450,7 +458,7 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (*SearchResult, erro
 		out.Upstream = counts
 		unplaced := 0
 		for _, f := range candidates {
-			if plan.foldedName != "" && (f.Name == nil || !strings.Contains(foldText(strings.Join(strings.Fields(*f.Name), " ")), plan.foldedName)) {
+			if plan.name != nil && (f.Name == nil || !plan.name.matches(*f.Name)) {
 				continue
 			}
 			if plan.center != nil {
@@ -491,6 +499,14 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (*SearchResult, erro
 	if out.Truncated {
 		next := q.Offset + out.NumberReturned
 		out.NextOffset = &next
+	}
+	if out.NumberReturned == 0 && (out.NumberMatched == nil && q.Offset == 0 || out.NumberMatched != nil && *out.NumberMatched == 0) {
+		if plan.name != nil {
+			out.Notes = append(out.Notes, plan.col.zeroNameNote())
+		}
+		if q.Code != "" {
+			out.Notes = append(out.Notes, zeroCodeNote)
+		}
 	}
 	crestOmitted := 0
 	for _, f := range out.Features {

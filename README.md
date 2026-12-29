@@ -77,8 +77,15 @@ stops with exit code 2 instead of ranking an incomplete list.
   polygon.
 - **Lines and polygons** (dams, wetlands, roads) report `geometry_bbox` rather than an
   invented centre point.
-- **Names** match without regard to case or accents. Most dams and wetlands have no name
-  in IDEE, so search by area to list them all.
+- **Names** are compared with the ones IDEE publishes, without regard to case, accents,
+  punctuation, or spacing. Up to three other words may stand between two of yours, so
+  `Madrid Atocha` finds `Madrid-P. de Atocha Almudena Grandes`.
+- **Co-official place names** are searched together with the Spanish ones for a built-in list
+  of common places, such as Alicante/Alacant and Orense/Ourense.
+- **Dams**: `Embalse de X`, `Pantano de X`, and `Presa de X` are treated as the same name.
+- **Unnamed records**: most dams and wetlands have no name in IDEE, so search by area to list
+  them all. A name search without matches says so in `notes`.
+- **Station codes** work with or without zero-padding: `--code 2000` finds `02000`.
 - **Kilometre posts** carry IDEE route ids, not road names such as A-4.
 - **`altitude_as_published`** on aerodromes is copied unchanged, and some values are wrong:
   Madrid-Barajas appears as 6090.21 metres. Use `ign-cli` for terrain height.

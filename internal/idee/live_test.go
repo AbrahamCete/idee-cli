@@ -125,3 +125,51 @@ func TestLiveCatalog(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveNamesFromReview pins the searches that used to miss records published under an
+// official, hyphenated, or co-official name.
+func TestLiveNamesFromReview(t *testing.T) {
+	for _, tt := range []struct {
+		kind, name string
+		want       []string
+	}{
+		{KindStations, "Barcelona Sants", []string{"Barcelona-Sants"}},
+		{KindStations, "Sevilla Santa Justa", []string{"Sevilla-Santa Justa"}},
+		{KindStations, "Madrid Atocha", []string{"Madrid-P. de Atocha Almudena Grandes", "Madrid-Atocha Cercanías"}},
+		{KindStations, "Alicante", []string{"Alacant-Terminal"}},
+		{KindStations, "Orense", []string{"Estación de Ourense"}},
+		{KindDams, "Embalse de Almendra", []string{"Presa de Almendra"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := liveSearch(t, SearchQuery{Kind: tt.kind, Name: &tt.name, Limit: 50})
+			var names []string
+			for _, f := range res.Features {
+				names = append(names, *f.Name)
+			}
+			t.Logf("%q", names)
+			for _, want := range tt.want {
+				if !strings.Contains(strings.Join(names, "\n"), want) {
+					t.Errorf("%q is missing", want)
+				}
+			}
+		})
+	}
+}
+
+func TestLiveStationCodePadding(t *testing.T) {
+	for code, want := range map[string]string{"2000": "02000", "02000": "02000", "6001": "6001", "06001": "6001"} {
+		res := liveSearch(t, SearchQuery{Kind: KindStations, Code: code, Limit: 5})
+		if res.NumberReturned != 1 || *res.Features[0].StationCode != want {
+			t.Errorf("%s: result = %+v", code, res)
+			continue
+		}
+		t.Logf("%s -> %s %s", code, *res.Features[0].StationCode, *res.Features[0].Name)
+	}
+}
+
+func TestLiveZeroMatchNote(t *testing.T) {
+	res := liveSearch(t, SearchQuery{Kind: KindDams, Name: ptr("Embalse de Zzyzx"), Limit: 5})
+	if *res.NumberMatched != 0 || len(res.Notes) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+}

@@ -260,14 +260,21 @@ Area and paging:
   --offset <n>              Features to skip (default 0; see next_offset)
 `
 
+const nameHelp = `
+Names are compared with the ones IDEE publishes, ignoring case, accents, punctuation, and
+spacing. A few words may stand in between: "Madrid Atocha" finds "Madrid-P. de Atocha
+Almudena Grandes". Common Spanish and co-official place names, such as Alicante and
+Alacant, are searched together.
+`
+
 const commonHelp = "\nAlso accepts --human and --timeout.\n"
 
 var helpTexts = map[string]string{
 	"stations": `Usage: idee stations [--name <text>] [--code <code>] [area flags]
 Railway stations, halts, and depots.
-  --name <text>             Name contains this text, ignoring case and accents
-  --code <code>             Exact station code, such as 60000
-` + areaHelp + `
+  --name <text>             Name contains this text (see below)
+  --code <code>             Station code, such as 60000 or 02000; 2000 also finds 02000
+` + nameHelp + `` + areaHelp + `
 Example: idee stations --lat 40.4168 --lon -3.7038 --radius 1000
 ` + commonHelp,
 	"markerposts": `Usage: idee markerposts <area or --km or --route> [--network road|rail]
@@ -283,7 +290,8 @@ Example: idee markerposts --lat 40.4168 --lon -3.7038 --radius 5000 --network ro
 	"dams": `Usage: idee dams [--name <text>] [area flags]
 Dams and weirs. Most records have no name in IDEE: use an area to list all of them.
 IDEE fills some unknown crest values with 0 or 99999; implausible ones are omitted with a note.
-  --name <text>             Name contains this text, ignoring case and accents
+  --name <text>             Name contains this text (see below)
+` + nameHelp + `"Embalse de X", "Pantano de X", and "Presa de X" are searched as the same dam.
 ` + areaHelp + `
 Example: idee dams --name almendra
 ` + commonHelp,
@@ -291,7 +299,7 @@ Example: idee dams --name almendra
   --name <text>             Name contains this text (ports, aerodromes, wetlands)
   --iata, --icao <code>     Exact code (aerodromes)
 Road links need a bbox (up to 0.1 degrees per side) or a radius (up to 2000 m).
-` + areaHelp + `
+` + nameHelp + areaHelp + `
 Example: idee infra --kind aerodromes --iata MAD
 ` + commonHelp,
 	"collections": "Usage: idee collections\nList the exposed IDEE collections and check that they are still offered.\n" + commonHelp,

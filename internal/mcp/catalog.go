@@ -207,7 +207,7 @@ func listTools() []toolDefinition {
 	area := func(kind map[string]any) map[string]any {
 		return map[string]any{
 			"kind":     kind,
-			"name":     str("Name contains this text, ignoring case and accents. Not available for markerposts or roads."),
+			"name":     str("Name contains this text, ignoring case, accents, punctuation, and spacing. Common Spanish and co-official place names (Alicante/Alacant, Orense/Ourense) are searched together. Records without a name in IDEE never match. Not available for markerposts or roads."),
 			"lat":      lat,
 			"lon":      lon,
 			"radius_m": num(1, 100000, "Search radius in metres; needs lat and lon. Results are ranked by distance. Lower limits: markerposts 50000, roads 2000."),
@@ -220,7 +220,7 @@ func listTools() []toolDefinition {
 		}
 	}
 	transport := area(enum("What to search.", idee.KindStations, idee.KindMarkerposts, idee.KindPorts, idee.KindAerodromes, idee.KindRoads))
-	transport["station_code"] = str("Exact railway station code, such as 60000 (stations only).")
+	transport["station_code"] = str("Railway station code, such as 60000 or 02000 (stations only). Zero-padding is optional: 2000 also finds 02000.")
 	transport["km"] = integer(0, 10000, -1, "Exact kilometre number (markerposts only).")
 	transport["network"] = enum("Road or railway posts (markerposts only).", idee.NetworkRoad, idee.NetworkRail)
 	transport["route_id"] = str("Exact IDEE route id, such as FFCC_LI11000000002 (markerposts only). Road names such as A-4 are not published here.")
@@ -236,7 +236,7 @@ func listTools() []toolDefinition {
 		},
 		{
 			Name:        "idee_search_hydrography",
-			Description: "Search IGN/IDEE dams and weirs or wetlands by name, bbox, or radius. Most of these records have no name in IDEE, so prefer a bbox or a radius to list everything in an area. Implausible dam crest values published by IDEE (0 or filler such as 99999) are omitted with a note.",
+			Description: "Search IGN/IDEE dams and weirs or wetlands by name, bbox, or radius. Most of these records have no name in IDEE, so prefer a bbox or a radius to list everything in an area. \"Embalse de X\" and \"Presa de X\" are searched as the same dam. Implausible dam crest values published by IDEE (0 or filler such as 99999) are omitted with a note.",
 			InputSchema: object([]string{"kind"}, area(enum("What to search.", idee.KindDams, idee.KindWetlands))),
 			Annotations: ro,
 		},

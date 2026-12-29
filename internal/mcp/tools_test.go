@@ -286,3 +286,34 @@ func TestToolDescriptionsStateDataLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestToolsShareNameMatchingAndZeroNotes(t *testing.T) {
+	names := map[string]string{
+		"stations": "Estación de Alacant-Terminal", "dams": "Presa de Ourense", "wetlands": "Laguna de Eivissa",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kind := map[string]string{"railwaystationnode": "stations", "damorweir": "dams", "wetland": "wetlands"}[strings.Split(r.URL.Path, "/")[2]]
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Crs", "<http://www.opengis.net/def/crs/OGC/1.3/CRS84>")
+		_, _ = fmt.Fprintf(w, `{"type":"FeatureCollection","features":[{"type":"Feature","id":"A","properties":{"nombre":%q},"geometry":null}],"numberMatched":1,"numberReturned":1}`, names[kind])
+	}))
+	defer srv.Close()
+	client := idee.NewClient(idee.WithFeaturesBaseURL(srv.URL))
+	for _, tt := range []struct{ tool, args, want string }{
+		{"idee_search_transport", `{"kind":"stations","name":"Alicante Terminal"}`, "Alacant-Terminal"},
+		{"idee_search_transport", `{"kind":"stations","name":"Zuera"}`, "some stations have no name"},
+		{"idee_search_hydrography", `{"kind":"dams","name":"Embalse de Orense"}`, "Presa de Ourense"},
+		{"idee_search_hydrography", `{"kind":"wetlands","name":"Laguna Ibiza"}`, "Laguna de Eivissa"},
+		{"idee_search_hydrography", `{"kind":"dams","name":"Embalse de Zuera"}`, "most dams have no name"},
+	} {
+		var args toolArgs
+		if err := json.Unmarshal([]byte(tt.args), &args); err != nil {
+			t.Fatal(err)
+		}
+		res, err := toolHandlers[tt.tool].call(context.Background(), client, args)
+		raw, _ := json.Marshal(res)
+		if err != nil || !strings.Contains(string(raw), tt.want) {
+			t.Errorf("%s %s: %s, %v", tt.tool, tt.args, raw, err)
+		}
+	}
+}

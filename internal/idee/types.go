@@ -12,7 +12,7 @@ const (
 	FeaturesEnv = "IDEE_FEATURES_BASE_URL"
 
 	// UserAgent identifies this tool honestly to the upstream services.
-	UserAgent = "idee-cli/0.1 (+https://github.com/AbrahamCete/idee-cli)"
+	UserAgent = "idee-cli/0.2 (+https://github.com/AbrahamCete/idee-cli)"
 
 	// DefaultTimeout bounds one whole command, including pagination and one retry.
 	DefaultTimeout = 60 * time.Second

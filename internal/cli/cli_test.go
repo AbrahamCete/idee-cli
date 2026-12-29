@@ -277,3 +277,21 @@ func TestMCPErrorsSetTheExitCode(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %s", code, f.stderr.String())
 	}
 }
+
+func TestZeroMatchNoteReachesBothFormats(t *testing.T) {
+	f := newFixture(t)
+	for _, extra := range [][]string{nil, {"--human"}} {
+		args := append([]string{"dams", "--name", "Embalse de Nada"}, extra...)
+		if code := f.run(args...); code != ExitOK || !strings.Contains(f.stdout.String(), "most dams have no name there") {
+			t.Errorf("%q: exit = %d, %s", args, code, f.stdout.String())
+		}
+	}
+}
+
+func TestNameAliasesReachTheService(t *testing.T) {
+	f := newFixture(t)
+	f.run("stations", "--name", "Alicante")
+	if want := "(nombre ILIKE '%_l____t_%' OR nombre ILIKE '%_l____t%')"; f.query != want {
+		t.Fatalf("filter = %s, want %s", f.query, want)
+	}
+}

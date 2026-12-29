@@ -266,7 +266,7 @@ func TestResponseIntegrity(t *testing.T) {
 
 func TestRequestHeaders(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("User-Agent"); got != "idee-cli/0.1 (+https://github.com/AbrahamCete/idee-cli)" {
+		if got := r.Header.Get("User-Agent"); got != "idee-cli/0.2 (+https://github.com/AbrahamCete/idee-cli)" {
 			t.Errorf("User-Agent = %q", got)
 		}
 		reply(w, emptyFC)

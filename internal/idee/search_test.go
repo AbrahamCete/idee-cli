@@ -150,8 +150,8 @@ func TestNamePatternCannotInjectCQL(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", name, err)
 		}
-		p := namePattern(folded)
-		if inner := p[1 : len(p)-1]; strings.ContainsAny(inner, `'"%\()=-`) {
+		p := namePattern(strings.Fields(folded))
+		if strings.ContainsAny(p, `'"\()=- `) || strings.Count(p, "%") != len(strings.Fields(folded))+1 {
 			t.Errorf("%q: pattern %q leaks syntax", name, p)
 		}
 	}

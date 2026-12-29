@@ -254,22 +254,3 @@ var accentFolder = strings.NewReplacer(
 	"í", "i", "ì", "i", "ï", "i", "î", "i", "ó", "o", "ò", "o", "ö", "o", "ô", "o", "õ", "o",
 	"ú", "u", "ù", "u", "ü", "u", "û", "u", "ñ", "n", "ç", "c",
 )
-
-// namePattern builds the server-side prefilter for a folded name. IDEE's ILIKE is accent
-// sensitive and its CQL parser rejects escaped quotes, so every letter that may carry an
-// accent and every symbol becomes the single-character wildcard. The exact match is then
-// decided locally on the folded name. The result can never contain a quote or a wildcard
-// chosen by the user.
-func namePattern(folded string) string {
-	var b strings.Builder
-	b.WriteByte('%')
-	for _, r := range folded {
-		if (r >= 'b' && r <= 'z' && !strings.ContainsRune("eiounc", r)) || (r >= '0' && r <= '9') || r == ' ' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	b.WriteByte('%')
-	return b.String()
-}
